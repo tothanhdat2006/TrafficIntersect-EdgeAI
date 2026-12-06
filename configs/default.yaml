@@ -1,0 +1,24 @@
+# Domain-agnostic configuration for TrafficIntersect-EdgeAI ([AI - IMMEDIATE])
+
+input:
+  # Path to a video file (.mp4, .avi, .mov) OR a directory of image frames (.jpg, .png)
+  source_path: "data/sample_frames"
+  max_frames: 150
+  stride: 1
+
+model:
+  # Paths to compiled artifacts from Qualcomm AI Hub (Float vs Quantized)
+  float_model_path: "models/model_float.dlc"
+  quantized_model_path: "models/model_w8a8.dlc"
+  input_width: 640
+  input_height: 640
+
+aihub:
+  device_name: "Arduino VENTUNO Q"
+  target_runtime: "qnn_dlc"
+  job_ledger_path: "logs/aihub_jobs.json"
+
+profiler:
+  warmup_frames: 5
+  output_json: "logs/latency_summary.json"
+  output_csv: "logs/latency_per_frame.csv"
