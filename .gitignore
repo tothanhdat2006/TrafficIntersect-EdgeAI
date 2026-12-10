@@ -8,9 +8,17 @@ __pycache__/
 # Runtime logs & large model/data artifacts
 logs/
 data/
+outputs/
+ra1_work/
 models/*.dlc
 models/*.bin
 models/*.onnx
 models/*.tflite
+models/*.pt
+models/*.pth
+models/*.data
+*.zip
 tmp/
 .env
+.DS_Store
+Thumbs.db

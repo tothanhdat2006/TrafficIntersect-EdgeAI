@@ -22,3 +22,19 @@ profiler:
   warmup_frames: 5
   output_json: "logs/latency_summary.json"
   output_csv: "logs/latency_per_frame.csv"
+
+ra1:
+  kaggle_dataset: "thnhtt/FLUID-dataset"
+  classes:
+    - car
+    - tricycle
+    - van
+    - truck
+    - bus
+    - trailer
+    - pedestrian
+    - moped
+  target_fps_npu: 24.0
+  target_fps_cpu: 10.0
+  conf_threshold: 0.25
+  iou_threshold: 0.45

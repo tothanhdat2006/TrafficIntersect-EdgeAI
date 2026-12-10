@@ -16,6 +16,10 @@ video = [
 ]
 aihub = [
     "qai-hub>=0.20.0",
+    "qai-hub-models>=0.20.0",
+    "onnxruntime>=1.18.0",
+    "ultralytics>=8.3.0",
+    "kaggle>=1.6.0",
 ]
 
 [tool.uv]
