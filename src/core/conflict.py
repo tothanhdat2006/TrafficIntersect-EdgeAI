@@ -53,3 +53,35 @@ def find_conflicts(pos, vel, heading, cls, params: ConflictParams):
     t = t.reshape(len(i), -1).min(1)
     hit = t <= params.ttc_max_s
     return [(int(p), int(q), float(s), float(v)) for p, q, s, v in zip(i[hit], j[hit], t[hit], closing[hit])]
+
+
+def find_conflicts_with_dgt(pos, vel, heading, cls, params: ConflictParams, horizon_s: float = 3.0):
+    """Baseline TTC + DGT (Dynamic Gap Time) for crossing trajectories."""
+    ttc_hits = find_conflicts(pos, vel, heading, cls, params)
+    hit_map: dict[tuple[int, int], tuple[float, float]] = {(i, j): (t, v) for i, j, t, v in ttc_hits}
+    if len(pos) < 2:
+        return []
+
+    i, j = np.triu_indices(len(pos), 1)
+    sep = pos[j] - pos[i]
+    dist = np.hypot(sep[:, 0], sep[:, 1])
+    speed = np.hypot(vel[:, 0], vel[:, 1])
+    keep = (dist < params.pregate_m) & (speed[i] >= params.stop_speed_mps) & (speed[j] >= params.stop_speed_mps)
+
+    for p, q in zip(i[keep], j[keep]):
+        p, q = int(p), int(q)
+        if (p, q) in hit_map:
+            continue
+        vi, vj = vel[p], vel[q]
+        det = float(vi[0] * vj[1] - vi[1] * vj[0])
+        if abs(det) < 1e-3:  # parallel paths
+            continue
+        dp = pos[q] - pos[p]
+        ti = float((dp[0] * vj[1] - dp[1] * vj[0]) / det)
+        tj = float((dp[0] * vi[1] - dp[1] * vi[0]) / det)
+        if 0.0 <= ti <= horizon_s and 0.0 <= tj <= horizon_s and abs(ti - tj) <= params.dgt_max_s:
+            dv = vj - vi
+            closing = float(-(dp * dv).sum() / (np.hypot(dp[0], dp[1]) + 1e-9))
+            hit_map[(p, q)] = (min(ti, tj), closing)
+
+    return [(p, q, tv[0], tv[1]) for (p, q), tv in sorted(hit_map.items())]

@@ -1,13 +1,13 @@
 """End-to-end application for Arduino VENTUNO Q ([AI - DEFERRED] AD-3, UNLOCKED).
 
 Runs YOLO26n (.dlc via qnn-net-run NPU/CPU or .onnx via ONNX Runtime CPU)
--> NMS -> IntersectionPipeline (GreedyTracker + ConflictEvent) -> OverlayRenderer.
+-> NMS -> IntersectionPipeline (GreedyTracker + ConflictEvent) -> OverlayRenderer -> MP4.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
+import json
 import shutil
 import subprocess
 import sys
@@ -135,13 +135,56 @@ def decode_yolo_to_detections(
     return dets
 
 
+def export_demo_video(frame_paths: list[Path], out_video: Path, fps: float = 10.0) -> bool:
+    """Assemble rendered overlay frames into an MP4 video (OpenCV or ffmpeg fallback)."""
+    if not frame_paths:
+        return False
+    out_video.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        import cv2
+        first = cv2.imread(str(frame_paths[0]))
+        h, w = first.shape[:2]
+        writer = cv2.VideoWriter(str(out_video), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+        for fp in frame_paths:
+            writer.write(cv2.imread(str(fp)))
+        writer.release()
+        return out_video.is_file()
+    except ImportError:
+        pass
+
+    if shutil.which("ffmpeg"):
+        pattern = str(frame_paths[0].parent / "frame_%04d.jpg")
+        subprocess.run(
+            ["ffmpeg", "-y", "-framerate", str(fps), "-i", pattern, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out_video)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return out_video.is_file()
+
+    print("[WARN] Neither cv2 nor ffmpeg found; kept rendered frames as JPG only.")
+    return False
+
+
+def load_calibration(source: Path, calib_json: Path | None) -> Calibration:
+    default_H = (0.05, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 1.0)
+    if calib_json and calib_json.is_file():
+        data = json.loads(calib_json.read_text(encoding="utf-8"))
+        for key, H in data.items():
+            if key in source.stem:
+                return Calibration(video_id=key, H_img_to_ground=tuple(float(v) for v in H))
+    return Calibration(video_id=source.stem, H_img_to_ground=default_H)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run FLUID intersection pipeline on Arduino VENTUNO Q.")
     parser.add_argument("--source", required=True, help="Input video file or frame directory")
     parser.add_argument("--model", required=True, help="Path to .dlc or .onnx model")
     parser.add_argument("--backend", choices=["npu", "cpu", "onnx"], default="npu")
     parser.add_argument("--output-dir", default="outputs/ventunoq_demo")
-    parser.add_argument("--max-frames", type=int, default=60)
+    parser.add_argument("--output-video", default=None, help="Optional output MP4 path (e.g. outputs/demo.mp4)")
+    parser.add_argument("--calib-json", default=None, help="Optional calibrations.json exported from FLUID")
+    parser.add_argument("--max-frames", type=int, default=150)
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.45)
     args = parser.parse_args()
@@ -157,15 +200,13 @@ def main() -> None:
         ort_sess = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
         ort_inp = ort_sess.get_inputs()[0].name
 
-    calib = Calibration(
-        video_id=Path(args.source).stem,
-        H_img_to_ground=(0.05, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 1.0),
-    )
+    calib = load_calibration(Path(args.source), Path(args.calib_json) if args.calib_json else None)
     pipe = IntersectionPipeline(calib=calib, video_fps=10.0)
     reader = FrameReader(args.source, max_frames=args.max_frames)
 
     lat_list: list[ProcessLatency] = []
-    for pkt in reader:
+    saved_frames: list[Path] = []
+    for seq_idx, pkt in enumerate(reader):
         x, r, px, py = letterbox_rgb(pkt.image_rgb, 640)
         t0 = time.perf_counter()
         if args.backend == "onnx":
@@ -184,9 +225,15 @@ def main() -> None:
             latency_nms_ms=(t2 - t1) * 1000.0,
         )
         lat_list.append(lat)
-        tids = [0] * len(dets)
-        vis = OverlayRenderer.render(pkt.image_rgb, dets, tids, events, fps=1000.0 / max(lat.total_ms, 1e-3))
-        Image.fromarray(vis).save(out_dir / f"frame_{pkt.frame_id:04d}.jpg")
+        vis = OverlayRenderer.render(pkt.image_rgb, dets, pipe.last_track_ids, events, fps=1000.0 / max(lat.total_ms, 1e-3))
+        frame_out = out_dir / f"frame_{seq_idx:04d}.jpg"
+        Image.fromarray(vis).save(frame_out)
+        saved_frames.append(frame_out)
+
+    if args.output_video:
+        ok = export_demo_video(saved_frames, Path(args.output_video), fps=10.0)
+        if ok:
+            print(f"[OK] Demo video exported -> {args.output_video}")
 
     avg = ProcessLatency(
         latency_detect=float(np.mean([l.latency_detect for l in lat_list])),

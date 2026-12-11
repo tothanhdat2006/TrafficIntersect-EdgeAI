@@ -9,7 +9,8 @@ import numpy as np
 
 from src.evaluation_report import ProcessLatency
 
-from .conflict import find_conflicts
+from .conflict import find_conflicts, find_conflicts_with_dgt
+from .conflict_net import ConflictNetPredictor, compute_pair_step_features
 from .schema import (
     Calibration,
     ConflictEvent,
@@ -52,12 +53,20 @@ class IntersectionPipeline:
         video_fps: float = 10.0,
         tracker_params: TrackerParams = TrackerParams(),
         conflict_params: ConflictParams = ConflictParams(),
+        mode: str = "ttc",
+        conflict_net: ConflictNetPredictor | None = None,
     ) -> None:
+        if mode not in {"ttc", "ttc_dgt", "conflict_net"}:
+            raise ValueError(f"Unsupported conflict mode: {mode}")
         self.calib = calib
         self.video_fps = video_fps
         self.tracker = GreedyTracker(tracker_params)
         self.conflict_params = conflict_params
+        self.mode = mode
+        self.conflict_net = conflict_net
+        self.last_track_ids: list[int] = []
         self._last_heading: dict[int, float] = {}
+        self._area_hist: dict[int, deque[float]] = defaultdict(lambda: deque(maxlen=30))
         self._pair_history: dict[tuple[int, int], deque[bool]] = defaultdict(
             lambda: deque(maxlen=conflict_params.persist_window)
         )
@@ -80,6 +89,10 @@ class IntersectionPipeline:
             pos_m = np.empty((0, 2), dtype=np.float64)
 
         track_ids = self.tracker.update(frame_id, pos_m, cls_list)
+        self.last_track_ids = track_ids
+        for d, tid in zip(detections, track_ids):
+            x1, y1, x2, y2 = d.xyxy_px
+            self._area_hist[tid].append(max(0.0, (x2 - x1) * (y2 - y1)))
         t_trk1 = time.perf_counter()
 
         t_cnf0 = t_trk1
@@ -129,14 +142,32 @@ class IntersectionPipeline:
         sub_cls = [cls_list[i] for i in eligible_idx]
         sub_tids = [track_ids[i] for i in eligible_idx]
 
-        hits = find_conflicts(sub_pos, sub_vel, sub_hdg, sub_cls, self.conflict_params)
         hit_map: dict[tuple[int, int], tuple[float, float, tuple[float, float]]] = {}
-        for i, j, ttc_s, closing_mps in hits:
-            tid_a, tid_b = sub_tids[i], sub_tids[j]
-            pos_a, pos_b = sub_pos[i] + sub_vel[i] * ttc_s, sub_pos[j] + sub_vel[j] * ttc_s
-            pt = (float((pos_a[0] + pos_b[0]) * 0.5), float((pos_a[1] + pos_b[1]) * 0.5))
-            pair = (min(tid_a, tid_b), max(tid_a, tid_b))
-            hit_map[pair] = (ttc_s, closing_mps, pt)
+        if self.mode == "conflict_net" and self.conflict_net is not None:
+            cand_pairs, cand_feats, cand_mid = [], [], {}
+            for a_i in range(len(sub_tids)):
+                for b_i in range(a_i + 1, len(sub_tids)):
+                    dist = float(np.hypot(sub_pos[b_i][0] - sub_pos[a_i][0], sub_pos[b_i][1] - sub_pos[a_i][1]))
+                    if dist >= self.conflict_params.pregate_m:
+                        continue
+                    ta, tb = sub_tids[a_i], sub_tids[b_i]
+                    ar_a = self._area_hist[ta][-1] / max(float(np.median(self._area_hist[ta])), 1.0) if self._area_hist[ta] else 1.0
+                    ar_b = self._area_hist[tb][-1] / max(float(np.median(self._area_hist[tb])), 1.0) if self._area_hist[tb] else 1.0
+                    pair = (min(ta, tb), max(ta, tb))
+                    cand_pairs.append(pair)
+                    cand_feats.append(compute_pair_step_features(sub_pos[a_i], sub_vel[a_i], sub_hdg[a_i], ar_a, sub_pos[b_i], sub_vel[b_i], sub_hdg[b_i], ar_b))
+                    cand_mid[pair] = (float((sub_pos[a_i][0] + sub_pos[b_i][0]) * 0.5), float((sub_pos[a_i][1] + sub_pos[b_i][1]) * 0.5))
+            for ta, tb, prob in self.conflict_net.score_pairs(cand_pairs, cand_feats):
+                hit_map[(ta, tb)] = (1.0 - prob, prob, cand_mid[(ta, tb)])
+        else:
+            fn = find_conflicts_with_dgt if self.mode == "ttc_dgt" else find_conflicts
+            hits = fn(sub_pos, sub_vel, sub_hdg, sub_cls, self.conflict_params)
+            for i, j, ttc_s, closing_mps in hits:
+                tid_a, tid_b = sub_tids[i], sub_tids[j]
+                pos_a, pos_b = sub_pos[i] + sub_vel[i] * ttc_s, sub_pos[j] + sub_vel[j] * ttc_s
+                pt = (float((pos_a[0] + pos_b[0]) * 0.5), float((pos_a[1] + pos_b[1]) * 0.5))
+                pair = (min(tid_a, tid_b), max(tid_a, tid_b))
+                hit_map[pair] = (ttc_s, closing_mps, pt)
 
         # Update persistence window for all active eligible pairs
         events: list[ConflictEvent] = []

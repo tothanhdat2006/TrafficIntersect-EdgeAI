@@ -62,6 +62,7 @@ class ConflictEvent:
 @dataclass(frozen=True)
 class ConflictParams:
     ttc_max_s: float = 2.0
+    dgt_max_s: float = 1.5  # Dynamic Gap Time threshold for crossing paths
     closing_min_mps: float = 1.0
     stop_speed_mps: float = 1.0  # skip a pair when both are slower (queues, parked mopeds)
     pregate_m: float = 30.0  # centre distance beyond which a pair is not evaluated
