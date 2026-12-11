@@ -1,0 +1,44 @@
+# Finetune YOLO26n trên FLUID
+
+Ngày chạy: 11/12/2026, Colab T4. Dữ liệu cả 3 nút giao (FI, FIDRT, TI): 4.561 ảnh train, 806 val, 816 test.
+Ảnh vào 640, 50 epoch, 1 seed (seed 0).
+
+## Kết quả trên tập test
+
+Video không dùng để train: `FIDRT/20250120_video`, `FI/20250530_video-2`, `FI/20250121_video-3`, `TI/20250529_video-3`.
+Ghép một-một cùng lớp, conf 0,25, IoU 0,5. Cùng một cách chấm cho cả hai model.
+
+| Lớp | Số nhãn | Recall COCO | Recall finetune | Precision finetune |
+| :--- | ---: | ---: | ---: | ---: |
+| car | 13.705 | 0,020 | 0,965 | 0,911 |
+| moped | 8.871 | 0,000 | 0,828 | 0,754 |
+| bus | 199 | 0,000 | 0,538 | 0,471 |
+| trailer | 120 | 0,000 | 0,442 | 0,427 |
+| truck | 775 | 0,001 | 0,383 | 0,456 |
+| pedestrian | 579 | 0,000 | 0,209 | 0,502 |
+| tricycle | 147 | 0,000 | 0,170 | 0,140 |
+| van | 105 | 0,000 | 0,000 | 0,000 |
+| **tất cả** | 24.501 | **0,011** | **0,864** | **0,823** |
+
+Sai số tâm bbox (trung vị, ảnh 4K, chỉ tính bbox ghép được): COCO 8,7 px, finetune 2,3 px.
+
+Trên val: mAP50 0,50, mAP50-95 0,34 (trung bình 8 lớp, nên các lớp hiếm kéo xuống; car đạt 0,975).
+
+## Chạy lại
+
+- Trên Colab: đưa `scripts/` và `src/` vào `/content/fluid`, chạy `scripts/colab_job.py` (tự tải dữ liệu từ Figshare).
+- Từng bước: `scripts/finetune_yolo.py prepare|train|eval`, sau đó `scripts/tune_tracker.py`.
+
+## Lưu ý về nhãn FLUID
+
+- Bbox là bbox xoay: `w` là chiều dài, `h` là chiều rộng, `r` là góc (radian). Script đổi sang bbox ngang bao ngoài.
+- Frame của nhãn trùng frame video đếm từ 1.
+- Notebook `03_ct3_ct4_clean_eval.ipynb` đang coi bbox là nằm ngang và đọc video từ 0, nên IoU và `dist_mse` ở đó cần đo lại.
+
+## Chưa làm
+
+- Kết quả dò tham số tracker (đang chạy lúc viết file này).
+- Export ONNX, quantize, đo trên VENTUNO Q. Các số trên là model float trên GPU.
+- Thử ảnh vào 960 hoặc lấy thêm frame có lớp hiếm.
+- Tập test ở đây chưa đối chiếu với tập test CT-3.
+- Nhãn do thuật toán của dataset sinh ra; mới kiểm bằng mắt vài frame.
