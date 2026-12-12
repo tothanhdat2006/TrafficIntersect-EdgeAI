@@ -46,7 +46,9 @@ Dò lưới `match_gate_m` × `max_age_frames` × `velocity_window` trên đầu
 
 Tham số gần như không ảnh hưởng, giữ mặc định. Số đổi ID vẫn cao (khoảng 5 lần mỗi đối tượng), nhiều khả năng do detector (xe máy recall 0,83, bbox rung), chưa kiểm chứng.
 
-## Quantize và đo trên Arduino VENTUNO Q
+## Quantize và đo trên VENTUNO Q (thiết bị do AI Hub host)
+
+Các số latency và độ chính xác dưới đây do Qualcomm AI Hub đo trên thiết bị VENTUNO Q của họ trên cloud, chưa chạy trên board thật của nhóm. Thiết bị này do AI Hub khai báo, chưa kiểm chứng độc lập.
 
 `scripts/aihub_deploy.py export|quantize|compile|profile|check|fetch [--act 8|16]`. Job id nằm trong `models/yolo26n_fluid/aihub_jobs.json`.
 
@@ -67,7 +69,7 @@ Tham số gần như không ảnh hưởng, giữ mặc định. Số đổi ID 
 
 ## Chưa làm
 
-- Chạy bản `.dlc` trên tập test 4 video và đo end-to-end gồm hậu xử lý.
+- Chạy bản `.dlc` trên board thật (hoặc Qualcomm Device Cloud) với tập test 4 video và đo end-to-end gồm hậu xử lý.
 - Thử W8A8 với đầu ra boxes chuẩn hóa hoặc giữ head ở float để lấy lại tốc độ.
 - Thử ảnh vào 960 hoặc lấy thêm frame có lớp hiếm.
 - Tập test ở đây chưa đối chiếu với tập test CT-3.
