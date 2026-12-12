@@ -20,6 +20,7 @@ from PIL import Image
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.core.conflict_net import ConflictNetPredictor
 from src.core.pipeline import COCO_TO_FLUID, IntersectionPipeline
 from src.core.schema import Calibration, Detection
 from src.evaluation_report import EvaluationReportExporter, EvaluationResult, ProcessLatency
@@ -184,6 +185,8 @@ def main() -> None:
     parser.add_argument("--output-dir", default="outputs/ventunoq_demo")
     parser.add_argument("--output-video", default=None, help="Optional output MP4 path (e.g. outputs/demo.mp4)")
     parser.add_argument("--calib-json", default=None, help="Optional calibrations.json exported from FLUID")
+    parser.add_argument("--conflict-mode", choices=["ttc", "ttc_dgt", "conflict_net"], default="ttc")
+    parser.add_argument("--conflict-model", default=None, help="Path to conflict_net .dlc or .onnx")
     parser.add_argument("--max-frames", type=int, default=150)
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.45)
@@ -201,7 +204,16 @@ def main() -> None:
         ort_inp = ort_sess.get_inputs()[0].name
 
     calib = load_calibration(Path(args.source), Path(args.calib_json) if args.calib_json else None)
-    pipe = IntersectionPipeline(calib=calib, video_fps=10.0)
+    lib = "libQnnHtp.so" if args.backend == "npu" else "libQnnCpu.so"
+    cnet_pred = None
+    if args.conflict_mode == "conflict_net":
+        assert args.conflict_model, "--conflict-model is required when --conflict-mode conflict_net"
+        cpath = Path(args.conflict_model)
+        if cpath.suffix.lower() == ".dlc":
+            cnet_pred = ConflictNetPredictor(infer_fn=lambda batch: run_qnn_dlc(cpath, batch, lib, Path("tmp_qnn_cnet"))[0])
+        else:
+            cnet_pred = ConflictNetPredictor(model_path=cpath)
+    pipe = IntersectionPipeline(calib=calib, video_fps=10.0, mode=args.conflict_mode, conflict_net=cnet_pred)
     reader = FrameReader(args.source, max_frames=args.max_frames)
 
     lat_list: list[ProcessLatency] = []

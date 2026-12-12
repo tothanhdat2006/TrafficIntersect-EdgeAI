@@ -25,9 +25,16 @@ def main() -> None:
             if p.is_file():
                 zf.write(p, rel)
                 count += 1
-        # Keep empty models/ and data/ directories inside the bundle
-        for empty_dir in ("models/.gitkeep", "data/.gitkeep"):
-            zf.writestr(empty_dir, "")
+        # Bundle lightweight ConflictNet models (< 25 KB each) if downloaded
+        for cnet in (
+            ROOT / "models" / "conflict_net_kaggle" / "conflict_net_work" / "conflict_net.onnx",
+            ROOT / "models" / "conflict_net_kaggle" / "conflict_net_work" / "conflict_net_w8a16.dlc",
+        ):
+            if cnet.is_file():
+                zf.write(cnet, f"models/{cnet.name}")
+                count += 1
+        # Keep empty data/ directory inside the bundle
+        zf.writestr("data/.gitkeep", "")
     size_kb = OUT_ZIP.stat().st_size / 1024.0
     print(f"[OK] Packaged {count} files -> {OUT_ZIP} ({size_kb:.1f} KB)")
 
