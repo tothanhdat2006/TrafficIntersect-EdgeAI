@@ -1,0 +1,13 @@
+{
+  "quantize_w8a8": "jgoj63j45",
+  "compile_float": "jgdj1ojkg",
+  "compile_w8a8": "j5wj6qjjg",
+  "profile_float": "j5qjq3kmg",
+  "profile_w8a8": "j5mjx3rq5",
+  "check_float": "jpvjkvomp",
+  "check_w8a8": "jprz3eke5",
+  "quantize_w8a16": "jp8lyz98g",
+  "compile_w8a16": "jgkjx3nop",
+  "profile_w8a16": "jgoj630d5",
+  "check_w8a16": "jpejmk105"
+}
