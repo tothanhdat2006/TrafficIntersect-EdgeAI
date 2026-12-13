@@ -30,15 +30,17 @@ from src.overlay_renderer import OverlayRenderer
 COCO_NAMES = [
     "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck",
 ]
+FLUID_CLASSES = ["car", "tricycle", "van", "truck", "bus", "trailer", "pedestrian", "moped"]
 
 
-def letterbox_rgb(image_rgb: np.ndarray, size: int = 640) -> tuple[np.ndarray, float, int, int]:
+def letterbox_rgb(image_rgb: np.ndarray, size_hw: tuple[int, int] = (640, 640)) -> tuple[np.ndarray, float, int, int]:
     """Resize RGB image with aspect ratio preserved (gray 114 padding) -> NCHW float32."""
+    th, tw = size_hw
     im = Image.fromarray(image_rgb)
-    r = size / max(im.size)
+    r = min(tw / im.width, th / im.height)
     w, h = round(im.width * r), round(im.height * r)
-    pad_x, pad_y = (size - w) // 2, (size - h) // 2
-    canvas = Image.new("RGB", (size, size), (114, 114, 114))
+    pad_x, pad_y = (tw - w) // 2, (th - h) // 2
+    canvas = Image.new("RGB", (tw, th), (114, 114, 114))
     canvas.paste(im.resize((w, h), Image.BILINEAR), (pad_x, pad_y))
     x = (np.asarray(canvas, dtype=np.float32) / 255.0).transpose(2, 0, 1)[None].copy()
     return x, r, pad_x, pad_y
@@ -81,8 +83,10 @@ def decode_yolo_to_detections(
     iou_th: float = 0.45,
 ) -> list[Detection]:
     """Decode YOLO26 outputs, apply per-class NMS, and map to FLUID Detection objects."""
+    num_classes = 80
     if len(outs) == 1:
-        arr = np.asarray(outs[0]).reshape(-1, 6) if outs[0].size % 6 == 0 else np.asarray(outs[0])[0]
+        raw = np.asarray(outs[0])
+        arr = raw[0] if raw.ndim >= 3 else raw
         if arr.ndim == 2 and arr.shape[1] == 6:
             m = arr[:, 4] > conf_th
             xyxy, confs, cids = arr[m, :4], arr[m, 4], arr[m, 5].astype(int)
@@ -90,6 +94,7 @@ def decode_yolo_to_detections(
             if arr.shape[0] < arr.shape[1]:
                 arr = arr.T
             sc = arr[:, 4:]
+            num_classes = sc.shape[1]
             cids, confs = sc.argmax(1), sc.max(1)
             m = confs > conf_th
             cx, cy, bw, bh = arr[m, :4].T
@@ -98,7 +103,8 @@ def decode_yolo_to_detections(
     else:
         outs_sorted = sorted((np.asarray(o).ravel() for o in outs), key=len)
         boxes = outs_sorted[0].reshape(4, -1)
-        scores = outs_sorted[1].reshape(len(outs_sorted[1]) // boxes.shape[1], boxes.shape[1])
+        num_classes = len(outs_sorted[1]) // boxes.shape[1]
+        scores = outs_sorted[1].reshape(num_classes, boxes.shape[1])
         cids, confs = scores.argmax(0), scores.max(0)
         m = confs > conf_th
         cx, cy, bw, bh = boxes[:, m]
@@ -127,11 +133,18 @@ def decode_yolo_to_detections(
 
     dets: list[Detection] = []
     for i in keep:
-        coco_name = COCO_NAMES[cids[i]] if cids[i] < len(COCO_NAMES) else ""
-        fluid_cls = COCO_TO_FLUID.get(coco_name)
+        if num_classes == len(FLUID_CLASSES):
+            fluid_cls = FLUID_CLASSES[cids[i]] if cids[i] < len(FLUID_CLASSES) else None
+        else:
+            coco_name = COCO_NAMES[cids[i]] if cids[i] < len(COCO_NAMES) else ""
+            fluid_cls = COCO_TO_FLUID.get(coco_name)
         if not fluid_cls:
             continue
         x1, y1, x2, y2 = (float(v) for v in xyxy[i])
+        x1, x2 = min(x1, x2), max(x1, x2)
+        y1, y2 = min(y1, y2), max(y1, y2)
+        if x2 <= x1 or y2 <= y1:
+            continue
         dets.append(Detection(frame_id=frame_id, cls=fluid_cls, conf=float(confs[i]), xyxy_px=(x1, y1, x2, y2)))
     return dets
 
@@ -188,6 +201,7 @@ def main() -> None:
     parser.add_argument("--conflict-mode", choices=["ttc", "ttc_dgt", "conflict_net"], default="ttc")
     parser.add_argument("--conflict-model", default=None, help="Path to conflict_net .dlc or .onnx")
     parser.add_argument("--max-frames", type=int, default=150)
+    parser.add_argument("--imgsz", type=int, nargs=2, default=[384, 640], metavar=("H", "W"))
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.45)
     args = parser.parse_args()
@@ -198,10 +212,14 @@ def main() -> None:
 
     ort_sess = None
     ort_inp = ""
+    size_hw = (args.imgsz[0], args.imgsz[1])
     if args.backend == "onnx":
         import onnxruntime as ort
         ort_sess = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
-        ort_inp = ort_sess.get_inputs()[0].name
+        inp_meta = ort_sess.get_inputs()[0]
+        ort_inp = inp_meta.name
+        if len(inp_meta.shape) == 4 and all(isinstance(v, int) for v in inp_meta.shape[2:]):
+            size_hw = (inp_meta.shape[2], inp_meta.shape[3])
 
     calib = load_calibration(Path(args.source), Path(args.calib_json) if args.calib_json else None)
     lib = "libQnnHtp.so" if args.backend == "npu" else "libQnnCpu.so"
@@ -219,7 +237,7 @@ def main() -> None:
     lat_list: list[ProcessLatency] = []
     saved_frames: list[Path] = []
     for seq_idx, pkt in enumerate(reader):
-        x, r, px, py = letterbox_rgb(pkt.image_rgb, 640)
+        x, r, px, py = letterbox_rgb(pkt.image_rgb, size_hw)
         t0 = time.perf_counter()
         if args.backend == "onnx":
             outs = ort_sess.run(None, {ort_inp: x})

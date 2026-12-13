@@ -17,7 +17,7 @@ from src.overlay_renderer import OverlayRenderer
 
 def main() -> None:
     img = np.zeros((480, 640, 3), dtype=np.uint8)
-    x, r, px, py = letterbox_rgb(img, 640)
+    x, r, px, py = letterbox_rgb(img, (640, 640))
     assert x.shape == (1, 3, 640, 640)
 
     # Synthetic YOLO26 [1, 2, 6] output with class 2 ('car')

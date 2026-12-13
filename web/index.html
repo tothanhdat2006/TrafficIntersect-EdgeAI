@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TrafficIntersect Edge AI · VENTUNO Q</title>
+  <style>
+    :root { --bg: #0b1120; --card: #111827; --border: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px 24px; min-height: 100vh; display: flex; flex-direction: column; font-size: 16px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 14px; font-size: 22px; }
+    .badge { background: #1e293b; border: 1px solid #334155; padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--accent); }
+    .grid { flex: 1; display: grid; grid-template-columns: 2.2fr 1fr; gap: 20px; align-items: stretch; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+    select, button, input[type="file"] { background: #1f2937; color: var(--text); border: 1px solid #374151; border-radius: 8px; padding: 9px 14px; font-size: 15px; cursor: pointer; }
+    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
+    button.danger { background: #b91c1c; border-color: #991b1b; }
+    .stage { flex: 1; width: 100%; background: #000; border-radius: 10px; overflow: hidden; min-height: 540px; display: flex; align-items: center; justify-content: center; }
+    .stage img { width: 100%; height: 100%; object-fit: contain; display: none; }
+    .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 18px; }
+    .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .kpi .label { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi .val { font-size: 34px; font-weight: 700; margin-top: 6px; }
+    .kpi.alert { border-color: var(--danger); background: #2a0f14; }
+    .bar-row { margin: 12px 0; font-size: 15px; }
+    .bar-bg { background: #1e293b; height: 12px; border-radius: 6px; overflow: hidden; margin-top: 6px; }
+    .bar-fill { height: 100%; background: var(--accent); transition: width 0.15s; }
+    .alerts { max-height: 360px; min-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-right: 6px; scrollbar-width: thin; scrollbar-color: #475569 #0f172a; }
+    .alerts::-webkit-scrollbar { width: 8px; }
+    .alerts::-webkit-scrollbar-track { background: #0f172a; border-radius: 6px; }
+    .alerts::-webkit-scrollbar-thumb { background: #475569; border-radius: 6px; }
+    .alert-item { background: #1e1b2e; border-left: 4px solid var(--danger); padding: 10px 12px; border-radius: 6px; font-size: 14px; cursor: pointer; line-height: 1.4; }
+    @media (max-width: 1024px) { .grid { grid-template-columns: 1fr; } .stage { min-height: 360px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>TrafficIntersect Edge AI</strong> <span style="color:var(--muted)">· FLUID Conflict Visualizer</span></div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="controls">
+        <select id="videoSelect"></select>
+        <input type="file" id="uploadInput" accept=".mp4,.avi,.mov" style="display:none;" />
+        <button id="uploadBtn">📤 Upload MP4</button>
+        <select id="modeSelect">
+          <option value="conflict_net">ConflictNet (Level 3)</option>
+          <option value="ttc_dgt">Rule-based (TTC + DGT)</option>
+          <option value="ttc">Rule-based (TTC only)</option>
+        </select>
+        <label style="font-size:15px;">Conf: <span id="confVal">0.25</span>
+          <input type="range" id="confSlider" min="0.10" max="0.70" step="0.05" value="0.25" style="width:100px;" />
+        </label>
+        <label style="font-size:15px;">FPS: <span id="fpsVal">10</span>
+          <input type="range" id="fpsSlider" min="2" max="25" step="1" value="10" style="width:90px;" />
+        </label>
+        <button class="primary" id="startBtn">▶ Start Video</button>
+        <button id="pauseBtn">⏸ Pause</button>
+        <button id="nextConflictBtn" style="display:none; background:#7c3aed; border-color:#6d28d9; font-weight:600;">⏭ Next Conflict</button>
+        <button id="zoneBtn" style="background:#dc2626; border-color:#b91c1c; font-weight:600;">🟥 Zone: ON</button>
+        <button id="gtBtn" style="display:none; background:#15803d; border-color:#166534; font-weight:600;">👁 Show GT</button>
+        <button id="camBtn">📷 Browser Cam</button>
+      </div>
+      <div id="gtStatsBar" style="display:none; margin-bottom:12px; padding:10px 14px; border-radius:8px; background:#052e16; border:1px solid #166534; font-size:15px; color:#86efac;"></div>
+      <div class="stage">
+        <div id="stagePlaceholder" style="color:var(--muted); font-size:18px; text-align:center; padding:24px;">Chọn video hoặc bật <strong>Browser Cam</strong> rồi nhấn <strong>▶ Start Video</strong></div>
+        <img id="frameImg" alt="Live stream" />
+        <video id="localCam" autoplay playsinline muted style="display:none;"></video>
+        <canvas id="camCanvas" style="display:none;"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="label">Pipeline FPS</div><div class="val" id="kpiFps">0.0</div></div>
+        <div class="kpi"><div class="label">Total Latency</div><div class="val" id="kpiTotal">0 ms</div></div>
+        <div class="kpi"><div class="label">Detected Vehicles &amp; Pedestrians</div><div class="val" id="kpiTracks">0</div></div>
+        <div class="kpi" id="kpiConflictCard"><div class="label">Conflicts</div><div class="val" id="kpiConflicts">0</div></div>
+      </div>
+
+      <div style="font-size:16px;font-weight:600;margin-bottom:8px;">Pipeline Latency (<span id="msTot">0</span> ms)</div>
+      <div class="bar-bg" style="height:18px; border-radius:9px; display:flex; margin-top:4px; margin-bottom:10px;">
+        <div id="barDet" style="width:0%; height:100%; background:#ef4444; transition:width 0.15s;" title="Detect"></div>
+        <div id="barNms" style="width:0%; height:100%; background:#22c55e; transition:width 0.15s;" title="NMS"></div>
+        <div id="barTrk" style="width:0%; height:100%; background:#3b82f6; transition:width 0.15s;" title="Tracking"></div>
+        <div id="barCnf" style="width:0%; height:100%; background:#eab308; transition:width 0.15s;" title="Conflict"></div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:12px; font-size:13px; color:var(--muted);">
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ef4444;margin-right:4px;"></span>Detect <strong id="msDet" style="color:var(--text);">0</strong> ms</span>
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#22c55e;margin-right:4px;"></span>NMS <strong id="msNms" style="color:var(--text);">0</strong> ms</span>
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3b82f6;margin-right:4px;"></span>Tracking <strong id="msTrk" style="color:var(--text);">0</strong> ms</span>
+        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#eab308;margin-right:4px;"></span>Conflict <strong id="msCnf" style="color:var(--text);">0</strong> ms</span>
+      </div>
+
+      <div style="font-size:16px;font-weight:600;margin-top:20px;">Realtime Conflict Alerts</div>
+      <div class="alerts" id="alertList">
+        <div id="emptyAlerts" style="color:var(--muted); font-size:14px;">Chưa ghi nhận xung đột nào.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const wsProto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${wsProto}://${location.host}/ws/stream`);
+    let camTimer = null;
+
+    function updateNextConflictVisibility() {
+      const opt = document.getElementById("videoSelect").selectedOptions[0];
+      const cnt = opt ? +(opt.dataset.conflicts || 0) : 0;
+      nextConflictBtn.style.display = cnt > 0 ? "inline-block" : "none";
+    }
+
+    async function refreshVideos() {
+      const res = await fetch("/api/videos").then(r => r.json());
+      const sel = document.getElementById("videoSelect");
+      sel.innerHTML = res.videos.map(v => `<option value="${v.path}" data-conflicts="${v.gt_conflicts || 0}">${v.name}</option>`).join("");
+      updateNextConflictVisibility();
+    }
+    document.getElementById("videoSelect").onchange = updateNextConflictVisibility;
+    refreshVideos();
+
+    const uploadInput = document.getElementById("uploadInput");
+    document.getElementById("uploadBtn").onclick = () => uploadInput.click();
+    uploadInput.onchange = async () => {
+      const f = uploadInput.files[0];
+      if (!f) return;
+      const fd = new FormData(); fd.append("file", f);
+      const res = await fetch("/api/upload", { method: "POST", body: fd }).then(r => r.json());
+      await refreshVideos();
+      document.getElementById("videoSelect").value = res.path;
+      uploadInput.value = "";
+    };
+
+    document.getElementById("confSlider").oninput = e => {
+      document.getElementById("confVal").textContent = e.target.value;
+      ws.send(JSON.stringify({ action: "config", conf: +e.target.value, fps: +fpsSlider.value, conflict_mode: modeSelect.value }));
+    };
+    document.getElementById("fpsSlider").oninput = e => {
+      document.getElementById("fpsVal").textContent = e.target.value;
+      ws.send(JSON.stringify({ action: "config", conf: +confSlider.value, fps: +e.target.value, conflict_mode: modeSelect.value }));
+    };
+    document.getElementById("modeSelect").onchange = () => {
+      ws.send(JSON.stringify({ action: "config", conf: +confSlider.value, fps: +fpsSlider.value, conflict_mode: modeSelect.value }));
+    };
+
+    document.getElementById("startBtn").onclick = () => {
+      stopCam();
+      setPaused(false);
+      recentAlerts.clear();
+      document.getElementById("alertList").innerHTML = '<div id="emptyAlerts" style="color:var(--muted); font-size:14px;">Chưa ghi nhận xung đột nào.</div>';
+      ws.send(JSON.stringify({
+        action: "start_video",
+        video: document.getElementById("videoSelect").value,
+        conflict_mode: document.getElementById("modeSelect").value,
+        conf: +document.getElementById("confSlider").value,
+        fps: +document.getElementById("fpsSlider").value
+      }));
+    };
+
+    let paused = false;
+    let showGt = false;
+    let showZone = true;
+    const recentAlerts = new Map();
+    const gtBtn = document.getElementById("gtBtn");
+    const zoneBtn = document.getElementById("zoneBtn");
+    const nextConflictBtn = document.getElementById("nextConflictBtn");
+    const gtStatsBar = document.getElementById("gtStatsBar");
+
+    zoneBtn.onclick = () => {
+      showZone = !showZone;
+      zoneBtn.textContent = showZone ? "🟥 Zone: ON" : "⬜ Zone: OFF";
+      zoneBtn.style.background = showZone ? "#dc2626" : "#1f2937";
+      zoneBtn.style.borderColor = showZone ? "#b91c1c" : "#374151";
+      ws.send(JSON.stringify({ action: "toggle_conflict_zone", show_conflict_zone: showZone }));
+    };
+
+    nextConflictBtn.onclick = () => {
+      stopCam();
+      setPaused(false);
+      ws.send(JSON.stringify({
+        action: "next_conflict",
+        video: document.getElementById("videoSelect").value,
+        conflict_mode: document.getElementById("modeSelect").value
+      }));
+    };
+
+    function setPaused(val) {
+      paused = val;
+      if (!paused) { showGt = false; gtBtn.textContent = "👁 Show GT"; gtStatsBar.style.display = "none"; }
+      gtBtn.style.display = paused ? "inline-block" : "none";
+      document.getElementById("pauseBtn").textContent = paused ? "▶ Resume" : "⏸ Pause";
+    }
+
+    document.getElementById("pauseBtn").onclick = () => {
+      setPaused(!paused);
+      ws.send(JSON.stringify({ action: paused ? "pause" : "resume" }));
+    };
+
+    gtBtn.onclick = () => {
+      showGt = !showGt;
+      gtBtn.textContent = showGt ? "🙈 Hide GT" : "👁 Show GT";
+      ws.send(JSON.stringify({ action: "toggle_gt", show_gt: showGt }));
+    };
+
+    function stopCam() {
+      if (camTimer) { clearInterval(camTimer); camTimer = null; }
+      const v = document.getElementById("localCam");
+      if (v.srcObject) { v.srcObject.getTracks().forEach(t => t.stop()); v.srcObject = null; }
+    }
+
+    document.getElementById("camBtn").onclick = async () => {
+      if (camTimer) { stopCam(); return; }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const v = document.getElementById("localCam");
+      v.srcObject = stream;
+      const c = document.getElementById("camCanvas");
+      camTimer = setInterval(() => {
+        if (!v.videoWidth || ws.readyState !== 1) return;
+        c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
+        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        ws.send(JSON.stringify({
+          action: "frame",
+          image_b64: c.toDataURL("image/jpeg", 0.75),
+          conflict_mode: document.getElementById("modeSelect").value,
+          conf: +document.getElementById("confSlider").value
+        }));
+      }, 150);
+    };
+
+    ws.onmessage = ev => {
+      const d = JSON.parse(ev.data);
+      const src = "data:image/jpeg;base64," + d.image_b64;
+      const imgEl = document.getElementById("frameImg");
+      imgEl.src = src;
+      imgEl.style.display = "block";
+      document.getElementById("stagePlaceholder").style.display = "none";
+      if (d.action === "zone_frame") {
+        return;
+      }
+      if (d.action === "gt_frame") {
+        if (d.gt_stats) {
+          gtStatsBar.style.display = "block";
+          gtStatsBar.textContent = d.gt_stats.available
+            ? `GT Boxes: ${d.gt_stats.gt_boxes} | Pred Boxes: ${d.gt_stats.pred_boxes} | Frame IoU: ${d.gt_stats.mean_iou} | GT Conflicts: ${d.gt_stats.gt_conflicts}`
+            : "Chưa tìm thấy file *_gt.json đi kèm video trong data/.";
+        } else {
+          gtStatsBar.style.display = "none";
+        }
+        return;
+      }
+      if (d.gt_conflict_count !== undefined) {
+        nextConflictBtn.style.display = d.gt_conflict_count > 0 ? "inline-block" : "none";
+      }
+      document.getElementById("kpiFps").textContent = d.latency.fps;
+      document.getElementById("kpiTotal").textContent = d.latency.total + " ms";
+      document.getElementById("msTot").textContent = d.latency.total;
+      document.getElementById("kpiTracks").textContent = d.tracks;
+      document.getElementById("kpiConflicts").textContent = d.conflicts.length;
+      document.getElementById("kpiConflictCard").classList.toggle("alert", d.conflicts.length > 0);
+
+      const tot = Math.max(d.latency.detect + d.latency.nms + d.latency.tracking + d.latency.conflict, 1e-3);
+      for (const [k, id] of [["detect", "Det"], ["nms", "Nms"], ["tracking", "Trk"], ["conflict", "Cnf"]]) {
+        document.getElementById("ms" + id).textContent = d.latency[k];
+        document.getElementById("bar" + id).style.width = ((d.latency[k] / tot) * 100).toFixed(1) + "%";
+      }
+
+      const alerts = [
+        ...(d.conflicts || []).map(c => ({
+          label: `Frame #${d.frame_id} | #${c.id_a} ↔ #${c.id_b} | TTC=${c.ttc_s}s | v_close=${c.closing_mps} m/s`,
+          crop_b64: c.crop_b64,
+          isGt: false,
+        })),
+        ...(d.gt_conflicts || []).map(c => ({
+          label: `Frame #${d.frame_id} | GT #${c.id_a} ↔ #${c.id_b} (${c.type})`,
+          crop_b64: c.crop_b64,
+          isGt: true,
+        })),
+      ];
+      if (alerts.length > 0) {
+        const list = document.getElementById("alertList");
+        const emptyEl = document.getElementById("emptyAlerts");
+        if (emptyEl) emptyEl.remove();
+        for (const a of alerts) {
+          const [idLo, idHi] = a.label.match(/#(\d+)\s*↔\s*#(\d+)/)?.slice(1).map(Number).sort((x, y) => x - y) || [0, 0];
+          const pairKey = `${a.isGt ? "gt" : "pred"}:${idLo}-${idHi}`;
+          const prev = recentAlerts.get(pairKey);
+          if (prev && Math.abs(d.frame_id - prev.frameId) <= 20 && prev.el.isConnected) {
+            prev.frameId = d.frame_id;
+            prev.txt.textContent = a.label;
+            if (a.crop_b64 && prev.img) prev.img.src = "data:image/jpeg;base64," + a.crop_b64;
+            list.prepend(prev.el);
+            continue;
+          }
+          const item = document.createElement("div");
+          item.className = "alert-item";
+          if (a.isGt) item.style.borderLeftColor = "#a855f7";
+          const txt = document.createElement("div");
+          txt.textContent = a.label;
+          item.appendChild(txt);
+          let cropImg = null;
+          if (a.crop_b64) {
+            cropImg = document.createElement("img");
+            cropImg.src = "data:image/jpeg;base64," + a.crop_b64;
+            cropImg.style.cssText = "width:100%; max-height:130px; object-fit:contain; border-radius:6px; margin-top:6px; border:1px solid rgba(239,68,68,0.45); background:#000;";
+            item.appendChild(cropImg);
+          }
+          item.onclick = () => { setPaused(true); ws.send(JSON.stringify({ action: "pause" })); document.getElementById("frameImg").src = src; };
+          list.prepend(item);
+          recentAlerts.set(pairKey, { frameId: d.frame_id, el: item, txt, img: cropImg });
+        }
+        while (list.children.length > 20) list.removeChild(list.lastChild);
+        list.scrollTop = 0;
+      }
+    };
+  </script>
+</body>
+</html>

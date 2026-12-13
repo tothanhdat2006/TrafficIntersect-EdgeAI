@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_ZIP = ROOT / "dist" / "ventunoq_bundle.zip"
-INCLUDE_DIRS = ["src", "configs"]
+INCLUDE_DIRS = ["src", "configs", "web", "c_worker"]
 INCLUDE_FILES = ["scripts/run_ventunoq.py", "requirements.txt", "README.md"]
 
 
