@@ -178,6 +178,22 @@ def _find_videos() -> list[dict[str, Any]]:
                 label = f"{site} / {p.name}" if site else p.name
                 calibrated = f"{site}/{p.stem}" in calibrations if site else any("/" not in k and k in p.stem for k in calibrations)
                 items.append({"name": label, "path": str(p.resolve()), "gt_conflicts": c_cnt, "site": site, "calibrated": calibrated})
+    uit_manifest = PROJECT_ROOT / "outputs" / "uit-adrone" / "uit_adrone_manifest.json"
+    if uit_manifest.is_file():
+        try:
+            manifest = json.loads(uit_manifest.read_text(encoding="utf-8"))
+            for src in manifest.get("sources", []):
+                rel = src.get("rel")
+                if rel:
+                    items.append({
+                        "name": f"UIT-ADrone / {rel}",
+                        "path": f"uit_adrone/{rel}",
+                        "gt_conflicts": 0,
+                        "site": "UIT-ADrone",
+                        "calibrated": False,
+                    })
+        except (OSError, ValueError):
+            pass
     return items
 
 

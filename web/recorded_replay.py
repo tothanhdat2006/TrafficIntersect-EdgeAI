@@ -7,6 +7,8 @@ from bisect import bisect_left
 import io
 import json
 from pathlib import Path
+from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
 
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
@@ -17,13 +19,21 @@ from src.overlay_renderer import OverlayRenderer
 
 class RecordedVideo:
     def __init__(self, folder: Path, name: str, root: Path):
-        path = (folder / name).resolve()
-        if path.parent != folder.resolve() or path.suffix != ".jsonl" or not path.is_file():
+        if name.startswith("uit-adrone/"):
+            base_dir = (root / "outputs" / "uit-adrone").resolve()
+            path = (base_dir / name.removeprefix("uit-adrone/")).resolve()
+        else:
+            base_dir = folder.resolve()
+            path = (base_dir / name).resolve()
+        if path.parent != base_dir or path.suffix != ".jsonl" or not path.is_file():
             raise ValueError("Không tìm thấy bản ghi đã chọn.")
         self.path = path
         self.root = root
         self.stream = path.open("rb")
         self.cap = None
+        self.is_hf_images = False
+        self._hf_bucket = ""
+        self._hf_cache_dir = (root / "data" / "hf-cache" / "uit-adrone-frames").resolve()
         self.offsets: list[int] = []
         self.times: list[float] = []
         self.frame_ids: list[int] = []
@@ -33,15 +43,29 @@ class RecordedVideo:
             if not self.offsets:
                 raise ValueError("Bản ghi chưa có frame hoàn chỉnh.")
             self.first = self.row(0)
-            source = Path(self.first["source"]).resolve()
-            if not any(source.is_relative_to((root / d).resolve()) for d in ("data", "outputs")) or not source.is_file():
-                raise ValueError("Không tìm thấy video gốc tương ứng.")
-            self.source = source
-            import cv2
-            self.cap = cv2.VideoCapture(str(source))
-            if not self.cap.isOpened():
-                raise ValueError("Không đọc được video gốc.")
-            self.fps = float(self.first.get("source_fps") or self.cap.get(cv2.CAP_PROP_FPS) or 10)
+            source_uri = str(self.first.get("source_uri") or "")
+            if (
+                self.first.get("source_kind") == "image_directory"
+                and source_uri.startswith("hf://buckets/")
+                and self.first.get("image_path")
+            ):
+                parts = urlsplit(source_uri).path.strip("/").split("/", 2)
+                if len(parts) < 2:
+                    raise ValueError("URI HF Bucket không hợp lệ.")
+                self._hf_bucket = f"{parts[0]}/{parts[1]}"
+                self.is_hf_images = True
+                self.source = Path(self.first["source"])
+                self.fps = float(self.first.get("source_fps") or 10)
+            else:
+                source = Path(self.first["source"]).resolve()
+                if not any(source.is_relative_to((root / d).resolve()) for d in ("data", "outputs")) or not source.is_file():
+                    raise ValueError("Không tìm thấy video gốc tương ứng.")
+                self.source = source
+                import cv2
+                self.cap = cv2.VideoCapture(str(source))
+                if not self.cap.isOpened():
+                    raise ValueError("Không đọc được video gốc.")
+                self.fps = float(self.first.get("source_fps") or self.cap.get(cv2.CAP_PROP_FPS) or 10)
             self.next_decoded_frame = 0
             self.cached_frame = None
             self.cached_id = -1
@@ -83,12 +107,36 @@ class RecordedVideo:
         self.stream.seek(position)
         return result
 
+    def _fetch_hf_image(self, image_path: str) -> np.ndarray:
+        import cv2
+        rel = image_path.lstrip("/")
+        if ".." in Path(rel).parts:
+            raise ValueError("Đường dẫn ảnh HF không hợp lệ.")
+        cache_path = (self._hf_cache_dir / rel).resolve()
+        if not cache_path.is_relative_to(self._hf_cache_dir):
+            raise ValueError("Đường dẫn cache ảnh không hợp lệ.")
+        if not cache_path.is_file():
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            url = f"https://huggingface.co/buckets/{self._hf_bucket}/resolve/uit-adrone-yolo/{quote(rel, safe='/')}"
+            tmp = cache_path.with_suffix(cache_path.suffix + ".tmp")
+            with urlopen(url, timeout=30) as resp:
+                tmp.write_bytes(resp.read())
+            tmp.replace(cache_path)
+        bgr = cv2.imread(str(cache_path), cv2.IMREAD_COLOR)
+        if bgr is None:
+            cache_path.unlink(missing_ok=True)
+            raise ValueError(f"Không đọc được ảnh từ HF Bucket: {rel}")
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
     def render(self, index: int, conf: float = 0.25, labels: bool = False, boxes: bool = True, show_zone: bool = True) -> dict:
         import cv2
         row = self.row(index)
         frame_id = int(row["frame_id"])
         if frame_id == self.cached_id:
             rgb = self.cached_frame
+        elif self.is_hf_images:
+            rgb = self._fetch_hf_image(row["image_path"])
+            self.cached_frame, self.cached_id = rgb, frame_id
         else:
             if frame_id != self.next_decoded_frame:
                 if not self.cap.set(cv2.CAP_PROP_POS_FRAMES, frame_id) or abs(self.cap.get(cv2.CAP_PROP_POS_FRAMES) - frame_id) > 0.5:

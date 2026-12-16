@@ -18,6 +18,7 @@ Các giải pháp đếm phương tiện hay đo khoảng cách điểm ảnh 2D
 
 ## Demo & Giao diện giám sát
 
+- **Video demo Operations 2m44s (NPU liên tục có xung đột, bbox 8 màu & tốc độ km/h):** https://drive.google.com/open?id=1lc_qwfi5udNvDAy49DFOkAzjGvJmU2lh
 - **Video demo Operations (NPU liên tục, bbox 8 màu & tốc độ km/h):** https://drive.google.com/open?id=1sGQyVkSLvuQX591MQNgGAtj9L0-ljBuf
 - **Video demo toàn bộ Traffic Engineering (có phụ đề tính năng):** https://drive.google.com/open?id=1tbD4BJ91elowXN80J3YvL6j7R7dEliHX
 - **Thư mục Google Drive tổng hợp:** https://drive.google.com/open?id=1Z1XxoiqrS5Dgmjs9UTZfr1TDvjxDXLaF

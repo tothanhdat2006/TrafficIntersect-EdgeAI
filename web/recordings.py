@@ -55,9 +55,17 @@ def install_recording_routes(app, state: dict, root: Path) -> None:
     def active_jobs() -> list[dict]:
         return [job_info(job) for job in list(jobs.values())] + batch_jobs()
 
+    def uit_adrone_folder() -> Path:
+        return (root / "outputs/uit-adrone").resolve()
+
     def recording(name: str) -> Path:
-        path = (folder() / name).resolve()
-        if path.parent != folder() or path.suffix != ".jsonl" or not path.is_file():
+        if name.startswith("uit-adrone/"):
+            base = uit_adrone_folder()
+            path = (base / name.removeprefix("uit-adrone/")).resolve()
+        else:
+            base = folder()
+            path = (base / name).resolve()
+        if path.parent != base or path.suffix != ".jsonl" or not path.is_file():
             raise HTTPException(404, "Recording not found")
         return path
 
@@ -87,17 +95,23 @@ def install_recording_routes(app, state: dict, root: Path) -> None:
     @app.get("/api/recordings")
     def list_recordings():
         items = []
-        for path in sorted(folder().glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
-            try:
-                with path.open("rb") as stream:
-                    row = json.loads(stream.readline(1024 * 1024))
-                if "frame_id" not in row:
+        scan_dirs = [(folder(), "")]
+        if uit_adrone_folder().is_dir():
+            scan_dirs.append((uit_adrone_folder(), "uit-adrone/"))
+        for scan_dir, prefix in scan_dirs:
+            for path in sorted(scan_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+                try:
+                    with path.open("rb") as stream:
+                        row = json.loads(stream.readline(1024 * 1024))
+                    if "frame_id" not in row:
+                        continue
+                except (OSError, ValueError):
                     continue
-            except (OSError, ValueError):
-                continue
-            items.append({"id": path.name, "source": row.get("source"), "backend": row.get("backend"),
-                          "bytes": path.stat().st_size,
-                          "video_url": f"/api/recordings/{path.name}/video" if source_video(path) else None})
+                rec_id = f"{prefix}{path.name}"
+                has_hf = str(row.get("source_uri") or "").startswith("hf://buckets/") and bool(row.get("image_path"))
+                vurl = f"/api/recordings/{rec_id}/video" if source_video(path) else (f"/api/recordings/{rec_id}/hf" if has_hf else None)
+                items.append({"id": rec_id, "source": row.get("source"), "backend": row.get("backend"),
+                              "bytes": path.stat().st_size, "video_url": vurl})
         return {"recordings": items, "jobs": active_jobs()}
 
     @app.get("/api/hf-videos")

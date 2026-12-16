@@ -1,7 +1,8 @@
-"""Record a continuous, subtitle-free demo on the 01 Operations view using the NPU recording."""
+"""Record a continuous, subtitle-free demo on 01 Operations showing active NPU conflicts."""
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import tempfile
 import time
@@ -10,11 +11,16 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 URL = "http://127.0.0.1:8010/"
-OUT_MP4 = Path("outputs/demo_web_operations.mp4")
 
 
 def main() -> None:
-    OUT_MP4.parent.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seek-index", type=int, default=3740)
+    parser.add_argument("--duration", type=float, default=20.0)
+    parser.add_argument("--output", type=Path, default=Path("outputs/demo_web_operations_conflict.mp4"))
+    args = parser.parse_args()
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         with sync_playwright() as p:
@@ -26,33 +32,62 @@ def main() -> None:
             )
             page = context.new_page()
             page.goto(URL, wait_until="networkidle")
-            page.wait_for_selector("#videoSelect option[value*='20250525']", state="attached", timeout=10000)
+            page.wait_for_selector("#videoSelect option[value*='20250525']", state="attached", timeout=15000)
 
             opt_val = page.eval_on_selector(
                 "#videoSelect",
                 "sel => Array.from(sel.options).find(o => o.value.includes('20250525_video.mp4'))?.value || sel.options[1]?.value",
             )
             page.select_option("#videoSelect", opt_val)
-
-            # Configure Replay with NPU recording + ID/class/speed labels, then switch to 01 Operations
             page.click("#replayInferBtn")
-            page.wait_for_selector("#replayRecording option[value*='full14_20250525_video.jsonl']", state="attached", timeout=10000)
 
-            rec_val = page.eval_on_selector(
-                "#replayRecording",
-                "sel => Array.from(sel.options).find(o => o.value.includes('full14_20250525_video.jsonl'))?.value",
+            # Wait until #replayRecording is populated specifically for 20250525_video
+            page.wait_for_function(
+                """() => {
+                    const sel = document.getElementById('replayRecording');
+                    if (!sel) return false;
+                    return Array.from(sel.options).some(o => o.value.includes('full14_20250525_video.jsonl'));
+                }""",
+                timeout=15000,
             )
-            if rec_val:
-                page.select_option("#replayRecording", rec_val)
+            page.select_option("#replayRecording", "full14_20250525_video.jsonl")
 
             if not page.is_checked("#replayLabels"):
                 page.check("#replayLabels")
 
             page.wait_for_selector("#replayStart:not([disabled])", timeout=10000)
             page.click("#replayStart")
-            page.wait_for_selector("#frameImg[src^='data:image']", state="visible", timeout=15000)
+            page.wait_for_selector("#frameImg[src^='data:image']", state="visible", timeout=20000)
 
-            # Switch to 01 Operations while NPU replay keeps running in #operationsPlayer
+            # Seek right before the dense conflict cluster and wait for the seeked frame to arrive
+            if args.seek_index > 0:
+                page.evaluate(
+                    """(idx) => {
+                        const sc = document.getElementById('replayScrubber');
+                        if (sc) {
+                            sc.value = String(idx);
+                            sc.dispatchEvent(new Event('change', { bubbles: true }));
+                        }
+                    }""",
+                    args.seek_index,
+                )
+                page.wait_for_function(
+                    """(target) => {
+                        const pos = document.getElementById('framePosition')?.textContent || '';
+                        const btn = document.getElementById('pauseBtn')?.textContent?.trim();
+                        return pos.includes('#' + target) && btn === 'Tiếp tục';
+                    }""",
+                    arg=args.seek_index,
+                    timeout=15000,
+                )
+                # Seek pauses replay; resume continuous playback
+                page.click("#pauseBtn")
+                page.wait_for_function(
+                    "() => document.getElementById('pauseBtn')?.textContent?.trim() === 'Tạm dừng'",
+                    timeout=10000,
+                )
+
+            # Switch to 01 Operations while NPU replay keeps running
             page.click('[data-view="operations"]')
             page.evaluate("""() => {
                 const el = document.getElementById('operationsPlayer') || document.getElementById('videoStage');
@@ -60,8 +95,7 @@ def main() -> None:
                 window.scrollTo({top: y, behavior: 'instant'});
             }""")
 
-            # Let NPU replay run continuously on 01 Operations for 20 seconds
-            time.sleep(20.0)
+            time.sleep(args.duration)
 
             video_path = page.video.path()
             context.close()
@@ -72,14 +106,14 @@ def main() -> None:
                 "ffmpeg", "-y",
                 "-i", str(video_path),
                 "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-                "-an", str(OUT_MP4),
+                "-an", str(args.output),
             ],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        size_mb = OUT_MP4.stat().st_size / (1024 * 1024)
-        print(f"[OK] Recorded continuous NPU demo on 01 Operations -> {OUT_MP4} ({size_mb:.2f} MB)")
+        size_mb = args.output.stat().st_size / (1024 * 1024)
+        print(f"[OK] Recorded conflict demo -> {args.output} ({size_mb:.2f} MB)")
 
 
 if __name__ == "__main__":
