@@ -18,6 +18,7 @@ Các giải pháp đếm phương tiện hay đo khoảng cách điểm ảnh 2D
 
 ## Demo & Giao diện giám sát
 
+- **Video demo gộp 3 nút giao liên tục (chọn trực tiếp FIDRT → FI → TI, xung đột khớp GT):** https://drive.google.com/open?id=1PSFzy_sTv3VH36E2ZbUwRTODNX6zd-5m
 - **Clip 45s FIDRT (`20250120_video`, xung đột khớp GT `score=0.71` & `0.63`):** https://drive.google.com/open?id=1cQeGA2O2fsJGA3f1_kMJOWxlHblDSgDI
 - **Clip 45s FI (`20250121_video-2`, xung đột khớp GT `score=0.68`):** https://drive.google.com/open?id=1LsbyGpx8L6FJ9YOvpfe4IS24dCR04DCu
 - **Clip 45s TI (`20250529_video-2`, xung đột khớp GT `score=0.69`):** https://drive.google.com/open?id=1kkc2sPEN1wpmMm33tLW9Gwjg8JJa7d9t
