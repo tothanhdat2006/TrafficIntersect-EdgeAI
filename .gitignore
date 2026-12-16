@@ -21,5 +21,6 @@ models/*.data
 *.zip
 tmp/
 .env
+*.pem
 .DS_Store
 Thumbs.db

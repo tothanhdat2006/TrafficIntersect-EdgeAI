@@ -54,9 +54,10 @@ class ConflictEvent:
     frame_id: int
     id_a: int  # id_a < id_b
     id_b: int
-    ttc_s: float
-    closing_mps: float
+    ttc_s: float | None
+    closing_mps: float | None
     point_m: tuple[float, float]  # midpoint of the two centres at predicted contact
+    probability: float | None = None  # ConflictNet score; not a TTC measurement
 
 
 @dataclass(frozen=True)

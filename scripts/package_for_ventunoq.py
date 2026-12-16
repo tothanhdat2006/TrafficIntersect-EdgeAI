@@ -8,7 +8,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT_ZIP = ROOT / "dist" / "ventunoq_bundle.zip"
 INCLUDE_DIRS = ["src", "configs", "web", "c_worker"]
-INCLUDE_FILES = ["scripts/run_ventunoq.py", "requirements.txt", "README.md"]
+INCLUDE_FILES = [
+    "scripts/run_ventunoq.py",
+    "scripts/stream_video.py",
+    "scripts/run_fluid_batch.py",
+    "scripts/replay_results.py",
+    "scripts/qdc_setup.sh",
+    "scripts/qdc_probe.py",
+    "requirements.txt",
+    "README.md",
+    "docs/streaming.md",
+    "docs/qdc-ventunoq.md",
+]
 
 
 def main() -> None:
@@ -33,6 +44,21 @@ def main() -> None:
             if cnet.is_file():
                 zf.write(cnet, f"models/{cnet.name}")
                 count += 1
+        for relative in (
+            "models/yolo26n_fluid/yolo26n_fluid_w8a16.dlc",
+            "data/calibrations.json",
+            "data/fluid/traffic_analysis.json",
+        ):
+            path = ROOT / relative
+            if path.is_file():
+                zf.write(path, relative)
+                count += 1
+        for directory in (ROOT / "data/fluid/maps", ROOT / "data/fluid/web_metadata"):
+            if directory.exists():
+                for path in directory.glob("*"):
+                    if path.is_file() and path.suffix in {".json", ".jpg"}:
+                        zf.write(path, path.relative_to(ROOT))
+                        count += 1
         # Keep empty data/ directory inside the bundle
         zf.writestr("data/.gitkeep", "")
     size_kb = OUT_ZIP.stat().st_size / 1024.0

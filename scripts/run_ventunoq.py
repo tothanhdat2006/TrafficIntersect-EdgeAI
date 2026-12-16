@@ -17,6 +17,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+try:
+    import cv2 as _cv2
+except ImportError:
+    _cv2 = None
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -24,6 +29,7 @@ from src.core.conflict_net import ConflictNetPredictor
 from src.core.pipeline import COCO_TO_FLUID, IntersectionPipeline
 from src.core.schema import Calibration, Detection
 from src.evaluation_report import EvaluationReportExporter, EvaluationResult, ProcessLatency
+from src.frame_results import FrameResultWriter
 from src.frame_reader import FrameReader
 from src.overlay_renderer import OverlayRenderer
 
@@ -35,15 +41,32 @@ FLUID_CLASSES = ["car", "tricycle", "van", "truck", "bus", "trailer", "pedestria
 
 def letterbox_rgb(image_rgb: np.ndarray, size_hw: tuple[int, int] = (640, 640)) -> tuple[np.ndarray, float, int, int]:
     """Resize RGB image with aspect ratio preserved (gray 114 padding) -> NCHW float32."""
+    canvas, r, pad_x, pad_y = letterbox_rgb_u8(image_rgb, size_hw)
+    x = np.ascontiguousarray(canvas.transpose(2, 0, 1))[None].astype(np.float32) * np.float32(1.0 / 255.0)
+    return x, r, pad_x, pad_y
+
+
+def letterbox_rgb_u8(image_rgb: np.ndarray, size_hw: tuple[int, int]) -> tuple[np.ndarray, float, int, int]:
+    """The same letterbox as inference, before normalization; lossless stream input."""
     th, tw = size_hw
-    im = Image.fromarray(image_rgb)
-    r = min(tw / im.width, th / im.height)
-    w, h = round(im.width * r), round(im.height * r)
+    ih, iw = image_rgb.shape[:2]
+    r = min(tw / iw, th / ih)
+    w, h = round(iw * r), round(ih * r)
     pad_x, pad_y = (tw - w) // 2, (th - h) // 2
+    if _cv2 is not None:
+        resized = _cv2.resize(image_rgb, (w, h), interpolation=_cv2.INTER_LINEAR)
+        canvas = _cv2.copyMakeBorder(
+            resized,
+            pad_y, th - h - pad_y,
+            pad_x, tw - w - pad_x,
+            _cv2.BORDER_CONSTANT,
+            value=(114, 114, 114),
+        )
+        return np.ascontiguousarray(canvas, dtype=np.uint8), r, pad_x, pad_y
+    im = Image.fromarray(image_rgb)
     canvas = Image.new("RGB", (tw, th), (114, 114, 114))
     canvas.paste(im.resize((w, h), Image.BILINEAR), (pad_x, pad_y))
-    x = (np.asarray(canvas, dtype=np.float32) / 255.0).transpose(2, 0, 1)[None].copy()
-    return x, r, pad_x, pad_y
+    return np.asarray(canvas, dtype=np.uint8), r, pad_x, pad_y
 
 
 def run_qnn_dlc(dlc_path: Path, x: np.ndarray, backend_lib: str, tmp_dir: Path) -> list[np.ndarray]:
@@ -53,7 +76,7 @@ def run_qnn_dlc(dlc_path: Path, x: np.ndarray, backend_lib: str, tmp_dir: Path) 
     raw_in = tmp_dir / "in.raw"
     lst = tmp_dir / "inputs.txt"
     out_dir = tmp_dir / "out"
-    x.tofile(raw_in)
+    np.ascontiguousarray(x, dtype=np.float32).tofile(raw_in)
     lst.write_text(str(raw_in.resolve()) + "\n", encoding="utf-8")
     subprocess.run(
         [
@@ -62,8 +85,7 @@ def run_qnn_dlc(dlc_path: Path, x: np.ndarray, backend_lib: str, tmp_dir: Path) 
             "--dlc_path", str(dlc_path),
             "--input_list", str(lst),
             "--output_dir", str(out_dir),
-            "--use_native_input_files",
-            "--use_native_output_files",
+            # Keep QNN's float32 file I/O so it handles model quantization itself.
             "--perf_profile", "burst",
         ],
         check=True,
@@ -71,6 +93,36 @@ def run_qnn_dlc(dlc_path: Path, x: np.ndarray, backend_lib: str, tmp_dir: Path) 
     )
     res_dir = out_dir / "Result_0"
     return [np.frombuffer(p.read_bytes(), dtype=np.float32) for p in sorted(res_dir.iterdir())]
+
+
+def greedy_nms_by_class(
+    xyxy: np.ndarray, confs: np.ndarray, cids: np.ndarray, iou_th: float, max_candidates: int = 1000,
+) -> list[int]:
+    """Greedy per-class NMS with one vectorized IoU matrix instead of nested Python loops.
+
+    Returns indices into the inputs in descending-confidence order. The suppression rule is the
+    same as the former loop (a box is dropped when a higher-scoring kept box of the same class
+    has IoU >= iou_th). Only the `max_candidates` highest-confidence boxes are considered.
+    """
+    if len(confs) == 0:
+        return []
+    order = np.argsort(-confs, kind="stable")[:max_candidates]
+    boxes, classes = xyxy[order], cids[order]
+    x1, y1, x2, y2 = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+    area = (x2 - x1) * (y2 - y1)
+    inter_w = np.maximum(np.minimum(x2[:, None], x2[None, :]) - np.maximum(x1[:, None], x1[None, :]), 0)
+    inter_h = np.maximum(np.minimum(y2[:, None], y2[None, :]) - np.maximum(y1[:, None], y1[None, :]), 0)
+    inter = inter_w * inter_h
+    union = area[:, None] + area[None, :] - inter
+    suppress = (inter / np.maximum(union, 1e-6) >= iou_th) & (classes[:, None] == classes[None, :])
+    removed = np.zeros(len(order), dtype=bool)
+    keep: list[int] = []
+    for i in range(len(order)):
+        if removed[i]:
+            continue
+        keep.append(int(order[i]))
+        removed |= suppress[i]
+    return keep
 
 
 def decode_yolo_to_detections(
@@ -115,21 +167,7 @@ def decode_yolo_to_detections(
         return []
 
     xyxy = (xyxy - np.array([pad_x, pad_y, pad_x, pad_y], dtype=np.float32)) / r
-    keep: list[int] = []
-    for i in np.argsort(-confs):
-        bi = xyxy[i]
-        ok = True
-        for j in keep:
-            if cids[j] != cids[i]:
-                continue
-            bj = xyxy[j]
-            inter = max(0.0, min(bi[2], bj[2]) - max(bi[0], bj[0])) * max(0.0, min(bi[3], bj[3]) - max(bi[1], bj[1]))
-            union = (bi[2] - bi[0]) * (bi[3] - bi[1]) + (bj[2] - bj[0]) * (bj[3] - bj[1]) - inter
-            if inter / max(union, 1e-6) >= iou_th:
-                ok = False
-                break
-        if ok:
-            keep.append(int(i))
+    keep = greedy_nms_by_class(xyxy, confs, cids, iou_th)
 
     dets: list[Detection] = []
     for i in keep:
@@ -184,8 +222,15 @@ def load_calibration(source: Path, calib_json: Path | None) -> Calibration:
     default_H = (0.05, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 1.0)
     if calib_json and calib_json.is_file():
         data = json.loads(calib_json.read_text(encoding="utf-8"))
+        # FLUID video names are not globally unique: identify the intersection too.
+        site = next((p.upper() for p in source.parts if p.upper() in {"FI", "FIDRT", "TI"}), None)
+        if site is None and "fluid/video" in source.as_posix():
+            site = "FIDRT"  # original local FLUID download
+        key = f"{site}/{source.stem}" if site else None
+        if key in data:
+            return Calibration(video_id=source.stem, H_img_to_ground=tuple(float(v) for v in data[key]))
         for key, H in data.items():
-            if key in source.stem:
+            if "/" not in key and key in source.stem:
                 return Calibration(video_id=key, H_img_to_ground=tuple(float(v) for v in H))
     return Calibration(video_id=source.stem, H_img_to_ground=default_H)
 
@@ -197,14 +242,20 @@ def main() -> None:
     parser.add_argument("--backend", choices=["npu", "cpu", "onnx"], default="npu")
     parser.add_argument("--output-dir", default="outputs/ventunoq_demo")
     parser.add_argument("--output-video", default=None, help="Optional output MP4 path (e.g. outputs/demo.mp4)")
+    parser.add_argument("--no-render", action="store_true", help="Save per-frame results without rendering JPEG or MP4 overlays")
+    parser.add_argument("--stream-json", action="store_true", help="Also emit one compact JSON record per frame on stdout (for SSH streaming)")
     parser.add_argument("--calib-json", default=None, help="Optional calibrations.json exported from FLUID")
     parser.add_argument("--conflict-mode", choices=["ttc", "ttc_dgt", "conflict_net"], default="ttc")
     parser.add_argument("--conflict-model", default=None, help="Path to conflict_net .dlc or .onnx")
-    parser.add_argument("--max-frames", type=int, default=150)
+    parser.add_argument("--max-frames", type=int, default=150, help="Maximum frames to process (0 for the whole source)")
     parser.add_argument("--imgsz", type=int, nargs=2, default=[384, 640], metavar=("H", "W"))
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.45)
     args = parser.parse_args()
+    if args.stream_json and not args.no_render:
+        parser.error("--stream-json requires --no-render")
+    if args.no_render and args.output_video:
+        parser.error("--output-video requires overlay rendering and cannot be used with --no-render")
 
     model_path = Path(args.model)
     out_dir = Path(args.output_dir)
@@ -232,38 +283,56 @@ def main() -> None:
         else:
             cnet_pred = ConflictNetPredictor(model_path=cpath)
     pipe = IntersectionPipeline(calib=calib, video_fps=10.0, mode=args.conflict_mode, conflict_net=cnet_pred)
-    reader = FrameReader(args.source, max_frames=args.max_frames)
+    reader = FrameReader(args.source, max_frames=args.max_frames or None)
 
     lat_list: list[ProcessLatency] = []
     saved_frames: list[Path] = []
-    for seq_idx, pkt in enumerate(reader):
-        x, r, px, py = letterbox_rgb(pkt.image_rgb, size_hw)
-        t0 = time.perf_counter()
-        if args.backend == "onnx":
-            outs = ort_sess.run(None, {ort_inp: x})
-        else:
-            lib = "libQnnHtp.so" if args.backend == "npu" else "libQnnCpu.so"
-            outs = run_qnn_dlc(model_path, x, lib, Path("tmp_qnn"))
-        t1 = time.perf_counter()
-        dets = decode_yolo_to_detections(pkt.frame_id, outs, r, px, py, args.conf, args.iou)
-        t2 = time.perf_counter()
+    source_kind = "image_directory" if reader.source_path.is_dir() else "video"
+    run_start = time.perf_counter()
+    with FrameResultWriter(out_dir, source=args.source, source_kind=source_kind, backend=args.backend) as results:
+        for seq_idx, pkt in enumerate(reader):
+            preprocess_start = time.perf_counter()
+            x, r, px, py = letterbox_rgb(pkt.image_rgb, size_hw)
+            t0 = time.perf_counter()
+            if args.backend == "onnx":
+                outs = ort_sess.run(None, {ort_inp: x})
+            else:
+                outs = run_qnn_dlc(model_path, x, lib, Path("tmp_qnn"))
+            t1 = time.perf_counter()
+            dets = decode_yolo_to_detections(pkt.frame_id, outs, r, px, py, args.conf, args.iou)
+            t2 = time.perf_counter()
 
-        events, lat = pipe.step(
-            frame_id=pkt.frame_id,
-            detections=dets,
-            latency_detect_ms=(t1 - t0) * 1000.0,
-            latency_nms_ms=(t2 - t1) * 1000.0,
-        )
-        lat_list.append(lat)
-        vis = OverlayRenderer.render(pkt.image_rgb, dets, pipe.last_track_ids, events, fps=1000.0 / max(lat.total_ms, 1e-3))
-        frame_out = out_dir / f"frame_{seq_idx:04d}.jpg"
-        Image.fromarray(vis).save(frame_out)
-        saved_frames.append(frame_out)
+            events, lat = pipe.step(
+                frame_id=pkt.frame_id,
+                detections=dets,
+                latency_detect_ms=(t1 - t0) * 1000.0,
+                latency_nms_ms=(t2 - t1) * 1000.0,
+            )
+            lat_list.append(lat)
+            record = results.write(
+                frame_id=pkt.frame_id, timestamp_ms=pkt.timestamp_ms,
+                image_size=(pkt.width, pkt.height), conflict_mode=pipe.mode,
+                preprocess_ms=(t0 - preprocess_start) * 1000.0, latency=lat,
+                detections=dets, track_ids=pipe.last_track_ids, events=events,
+            )
+            if args.stream_json:
+                print(json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")), flush=True)
+            if not args.no_render:
+                vis = OverlayRenderer.render(pkt.image_rgb, dets, pipe.last_track_ids, events, fps=1000.0 / max(lat.total_ms, 1e-3), conflict_mode=pipe.mode)
+                frame_out = out_dir / f"frame_{seq_idx:04d}.jpg"
+                Image.fromarray(vis).save(frame_out)
+                saved_frames.append(frame_out)
+    print(f"[OK] Per-frame latency and detections -> {results.path}", file=sys.stderr if args.stream_json else sys.stdout)
 
+    elapsed = time.perf_counter() - run_start
     if args.output_video:
         ok = export_demo_video(saved_frames, Path(args.output_video), fps=10.0)
         if ok:
-            print(f"[OK] Demo video exported -> {args.output_video}")
+            print(f"[OK] Demo video exported -> {args.output_video}", file=sys.stderr if args.stream_json else sys.stdout)
+
+    if not lat_list:
+        raise SystemExit(f"No frames processed from {args.source}")
+    print(f"[OK] {len(lat_list)} frames in {elapsed:.2f}s ({len(lat_list) / elapsed:.2f} FPS before MP4 export)", file=sys.stderr if args.stream_json else sys.stdout)
 
     avg = ProcessLatency(
         latency_detect=float(np.mean([l.latency_detect for l in lat_list])),
@@ -274,7 +343,7 @@ def main() -> None:
     res = EvaluationResult(IoU=0.0, dist_mse=0.0, latency=avg, fps=1000.0 / max(avg.total_ms, 1e-3))
     runs = {f"ventunoq_{args.backend}": res}
     EvaluationReportExporter.save_json(runs, out_dir / "ventunoq_report.json")
-    print(EvaluationReportExporter.to_markdown_table(runs))
+    print(EvaluationReportExporter.to_markdown_table(runs), file=sys.stderr if args.stream_json else sys.stdout)
 
 
 if __name__ == "__main__":

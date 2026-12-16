@@ -10,7 +10,7 @@ import numpy as np
 from src.evaluation_report import ProcessLatency
 
 from .conflict import find_conflicts, find_conflicts_with_dgt
-from .conflict_net import ConflictNetPredictor, compute_pair_step_features
+from .conflict_net import ConflictNetPredictor, compute_pair_features_batch
 from .schema import (
     Calibration,
     ConflictEvent,
@@ -63,6 +63,7 @@ class IntersectionPipeline:
         self.tracker = GreedyTracker(tracker_params)
         self.conflict_params = conflict_params
         self.mode = mode
+        self.enable_conflicts = True
         self.conflict_net = conflict_net
         self.last_track_ids: list[int] = []
         self._last_heading: dict[int, float] = {}
@@ -96,7 +97,7 @@ class IntersectionPipeline:
         t_trk1 = time.perf_counter()
 
         t_cnf0 = t_trk1
-        events = self._evaluate_conflicts(frame_id, track_ids, pos_m, cls_list)
+        events = self._evaluate_conflicts(frame_id, track_ids, pos_m, cls_list) if self.enable_conflicts else []
         t_cnf1 = time.perf_counter()
 
         latency = ProcessLatency(
@@ -144,19 +145,31 @@ class IntersectionPipeline:
 
         hit_map: dict[tuple[int, int], tuple[float, float, tuple[float, float]]] = {}
         if self.mode == "conflict_net" and self.conflict_net is not None:
-            cand_pairs, cand_feats, cand_mid = [], [], {}
-            for a_i in range(len(sub_tids)):
-                for b_i in range(a_i + 1, len(sub_tids)):
-                    dist = float(np.hypot(sub_pos[b_i][0] - sub_pos[a_i][0], sub_pos[b_i][1] - sub_pos[a_i][1]))
-                    if dist >= self.conflict_params.pregate_m:
-                        continue
-                    ta, tb = sub_tids[a_i], sub_tids[b_i]
-                    ar_a = self._area_hist[ta][-1] / max(float(np.median(self._area_hist[ta])), 1.0) if self._area_hist[ta] else 1.0
-                    ar_b = self._area_hist[tb][-1] / max(float(np.median(self._area_hist[tb])), 1.0) if self._area_hist[tb] else 1.0
-                    pair = (min(ta, tb), max(ta, tb))
-                    cand_pairs.append(pair)
-                    cand_feats.append(compute_pair_step_features(sub_pos[a_i], sub_vel[a_i], sub_hdg[a_i], ar_a, sub_pos[b_i], sub_vel[b_i], sub_hdg[b_i], ar_b))
-                    cand_mid[pair] = (float((sub_pos[a_i][0] + sub_pos[b_i][0]) * 0.5), float((sub_pos[a_i][1] + sub_pos[b_i][1]) * 0.5))
+            area_ratios = [
+                (self._area_hist[tid][-1] / max(float(np.median(self._area_hist[tid])), 1.0))
+                if self._area_hist[tid]
+                else 1.0
+                for tid in sub_tids
+            ]
+            diff = sub_pos[:, None, :] - sub_pos[None, :, :]
+            dists = np.hypot(diff[..., 0], diff[..., 1])
+            a_indices, b_indices = np.where(np.triu(dists < self.conflict_params.pregate_m, k=1))
+            cand_pairs, cand_mid = [], {}
+            cand_feats = []
+            if len(a_indices):
+                area_arr = np.asarray(area_ratios, dtype=np.float64)
+                cand_feats = list(compute_pair_features_batch(
+                    sub_pos[a_indices], sub_vel[a_indices], sub_hdg[a_indices], area_arr[a_indices],
+                    sub_pos[b_indices], sub_vel[b_indices], sub_hdg[b_indices], area_arr[b_indices],
+                ))
+            for a_i, b_i in zip(a_indices.tolist(), b_indices.tolist()):
+                ta, tb = sub_tids[a_i], sub_tids[b_i]
+                pair = (min(ta, tb), max(ta, tb))
+                cand_pairs.append(pair)
+                cand_mid[pair] = (
+                    float((sub_pos[a_i][0] + sub_pos[b_i][0]) * 0.5),
+                    float((sub_pos[a_i][1] + sub_pos[b_i][1]) * 0.5),
+                )
             for ta, tb, prob in self.conflict_net.score_pairs(cand_pairs, cand_feats):
                 hit_map[(ta, tb)] = (1.0 - prob, prob, cand_mid[(ta, tb)])
         else:
@@ -169,23 +182,31 @@ class IntersectionPipeline:
                 pair = (min(tid_a, tid_b), max(tid_a, tid_b))
                 hit_map[pair] = (ttc_s, closing_mps, pt)
 
-        # Update persistence window for all active eligible pairs
+        # Update persistence window only for active pairs that are hit or tracked
+        active_tids = set(sub_tids)
         events: list[ConflictEvent] = []
-        for a_idx in range(len(sub_tids)):
-            for b_idx in range(a_idx + 1, len(sub_tids)):
-                pair = (min(sub_tids[a_idx], sub_tids[b_idx]), max(sub_tids[a_idx], sub_tids[b_idx]))
-                is_hit = pair in hit_map
-                self._pair_history[pair].append(is_hit)
-                if is_hit and sum(self._pair_history[pair]) >= self.conflict_params.persist_hits:
-                    ttc_s, closing_mps, pt = hit_map[pair]
-                    events.append(
-                        ConflictEvent(
-                            frame_id=frame_id,
-                            id_a=pair[0],
-                            id_b=pair[1],
-                            ttc_s=ttc_s,
-                            closing_mps=closing_mps,
-                            point_m=pt,
-                        )
+        tracked_pairs = set(hit_map.keys()) | {
+            p for p in self._pair_history.keys() if p[0] in active_tids and p[1] in active_tids
+        }
+        for pair in sorted(tracked_pairs):
+            is_hit = pair in hit_map
+            hist = self._pair_history[pair]
+            hist.append(is_hit)
+            hits_in_window = sum(hist)
+            if hits_in_window == 0:
+                del self._pair_history[pair]
+                continue
+            if is_hit and hits_in_window >= self.conflict_params.persist_hits:
+                ttc_s, closing_mps, pt = hit_map[pair]
+                events.append(
+                    ConflictEvent(
+                        frame_id=frame_id,
+                        id_a=pair[0],
+                        id_b=pair[1],
+                        ttc_s=None if self.mode == "conflict_net" else ttc_s,
+                        closing_mps=None if self.mode == "conflict_net" else closing_mps,
+                        point_m=pt,
+                        probability=closing_mps if self.mode == "conflict_net" else None,
                     )
+                )
         return events

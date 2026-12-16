@@ -66,6 +66,35 @@ uv run python web/server.py --backend onnx --port 8000
 
 Sau khi server khởi động, mở trình duyệt tại địa chỉ `http://localhost:8000`.
 
+Để chuẩn bị 14 video FLUID trên máy, đặt các CSV quỹ đạo và xung đột vào
+`data/fluid/sites/{FI,FIDRT,TI}/derived_data/`, sau đó chạy:
+
+```bash
+uv run python scripts/prepare_fluid_web.py
+uv run python scripts/download_fluid_web.py
+uv run python scripts/prepare_traffic_analysis.py
+```
+
+Lệnh thứ nhất tính ma trận hiệu chỉnh cho từng video từ tọa độ của dataset và
+chuẩn bị nhãn xung đột để đối chiếu. Lệnh thứ hai tải hai gói video FI và TI
+từ Figshare (khoảng 13,7 GB), kiểm tra checksum và giải nén vào thư mục riêng
+cho từng nút giao. Có thể chạy lại để tiếp tục tải sau khi mất kết nối. Lệnh thứ ba
+chuẩn bị dữ liệu tra cứu xung đột, lộ trình và tín hiệu đèn cho dashboard. Ba video
+FIDRT cần được đặt trong `data/fluid/video/` hoặc `data/fluid/video/FIDRT/`.
+Web tự cập nhật danh sách video. Hiệu chỉnh khớp với tọa độ FLUID, chưa phải
+phép đo khảo sát độc lập; video tải lên khác cần hiệu chỉnh riêng.
+Ứng dụng cũng hiển thị ảnh bản đồ từ dataset và các xe theo từng khung hình.
+Ảnh này là bản đồ drone của FLUID, không phải bản đồ vệ tinh trực tuyến;
+tọa độ địa lý thực và các điểm khớp bổ sung là cần thiết để dùng ảnh vệ tinh.
+
+Web hỗ trợ camera trình duyệt và luồng `rtsp://` / `rtsps://` ở mục **Nguồn video trực tiếp**.
+RTSP được máy chạy server mở, nên máy đó phải truy cập được camera. Camera trình duyệt
+cần localhost hoặc HTTPS. Khi chưa có ma trận homography của camera, hệ thống chỉ
+phát hiện và theo dõi, không phát cảnh báo xung đột dựa trên tọa độ mét. Có thể
+nhập ma trận 3×3 chuyển pixel của nguồn sang mét để bật phân tích xung đột. Với
+camera trình duyệt, khung hình gửi đi được đổi về rộng 640 pixel; ma trận phải
+phù hợp với kích thước này. Cảnh báo trực tiếp chưa được kiểm chứng trên camera thực.
+
 ### 2. Triển khai lên Arduino VENTUNO Q (NPU)
 
 Đóng gói mã nguồn và trọng số thành tệp `dist/ventunoq_bundle.zip`:
@@ -84,11 +113,100 @@ cd c_worker && make && cd ..
 python3 web/server.py --backend npu --port 8000
 ```
 
+### 4. Triển khai qua Qualcomm Device Cloud
+
+Sau khi tạo phiên Interactive shell + SSH và chép `dist/ventunoq_bundle.zip` lên
+thiết bị, giải nén rồi chạy:
+
+```bash
+unzip -o ventunoq_bundle.zip -d trafficintersect
+cd trafficintersect
+python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install -r requirements.txt
+chmod +x scripts/qdc_setup.sh
+./scripts/qdc_setup.sh
+timeout 90s .venv/bin/python scripts/qdc_probe.py --backend npu
+.venv/bin/python web/server.py --backend npu --host 127.0.0.1 --port 8000 --results-dir outputs/qdc-runs
+```
+
+`qdc_setup.sh` tự tìm QNN SDK và biên dịch worker giữ model trên NPU. Nếu QNN
+SDK ở vị trí riêng, đặt `QNN_INC` là thư mục
+headers QNN trước khi chạy script. Web server cần được truy cập qua port
+forwarding do QDC hiển thị trong nút Connect. Bucket công khai của dữ liệu là
+[`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset);
+không nên chép toàn bộ 18 GB vào phiên nếu chỉ cần kiểm tra NPU, hãy lấy một
+video hoặc một đoạn demo trước.
+
+Hướng dẫn image Ubuntu/QAIRT 2.49 đã chạy thật trên VENTUNO Q:
+[docs/qdc-ventunoq.md](docs/qdc-ventunoq.md).
+
 ### 3. Đánh giá nhanh qua dòng lệnh (CLI)
 
 ```bash
-uv run python scripts/run_ventunoq.py --backend onnx --video data/FI_20250120_video_5min.mp4
+uv run python scripts/run_ventunoq.py --backend onnx \
+  --model models/yolo26n_fluid/best.onnx --source data/fluid/video/20250120_video.mp4
 ```
+
+CLI lưu `frames_*.jsonl` trong `--output-dir`. Web lưu cùng định dạng khi bật
+`--results-dir`. Mỗi dòng ghi một frame đã xử lý, gồm nguồn, mã frame, thời
+gian, kích thước ảnh, backend, latency từng bước và các bbox dự đoán sau NMS.
+Bbox dùng thứ tự `[x1, y1, x2, y2]` theo pixel của khung đầu vào, kèm lớp,
+điểm tin cậy và ID theo dõi. Frame không có bbox vẫn được lưu. Khi xem lại
+hoặc nhảy video, `record_index` giữ thứ tự xử lý và `track_epoch` đánh dấu các
+lần tracker khởi tạo lại. Timestamp của video tính từ đầu video, còn với
+luồng trực tiếp thì tính từ frame đầu mà máy chủ nhận để xử lý.
+
+Khi chỉ cần latency và bbox, dùng `--no-render --max-frames 0` để xử lý hết
+video qua CLI và bỏ phần vẽ, lưu ảnh. CLI báo FPS đo theo thời gian thực tế
+của lượt xử lý, gồm đọc video và ghi log.
+
+Để đẩy kết quả nhỏ qua SSH mà không truyền ảnh overlay, dùng thêm
+`--stream-json` (tùy chọn này đi cùng `--no-render`):
+
+```bash
+python3 scripts/run_ventunoq.py --backend npu --source clip.mp4 \
+  --model models/yolo26n_fluid/yolo26n_fluid_w8a16.dlc \
+  --no-render --stream-json --max-frames 0 > frames.jsonl
+```
+
+Mỗi dòng có `frame_id`, `timestamp_ms`, bbox sau NMS, `track_id`, xung đột
+và latency từng bước. Có thể dựng lại video trên máy hiện tại mà không chạy
+model bằng `scripts/replay_results.py`:
+
+```bash
+python3 scripts/replay_results.py --source clip.mp4 \
+  --results frames.jsonl --output replay.mp4
+```
+
+Để gửi tensor model-size trực tiếp từ máy hiện tại sang server qua WebSocket,
+chạy `scripts/stream_video.py` tới `/ws/infer`. Server trả JSON từng frame và
+client lưu JSONL; frame được letterbox trên máy hiện tại, không truyền ảnh 4K
+hoặc ảnh overlay. Mặc định truyền không mất dữ liệu; `--encoding jpeg` giảm
+băng thông và có thể thay đổi dự đoán. Xem [hướng dẫn streaming và mô phỏng](docs/streaming.md).
+
+```bash
+uv run python scripts/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
+  --source data/fluid/video/20250120_video.mp4 \
+  --calib-json data/calibrations.json --require-npu
+```
+
+Trang `/replay` đọc video gốc và JSONL ngay trong trình duyệt để phát lại
+bbox, track ID, cảnh báo và latency theo timestamp, không gọi model. Có thể
+chạy riêng trang này, không nạp bất kỳ model nào:
+
+```bash
+uv run python web/server.py --replay-only --host 127.0.0.1 --port 8010
+```
+
+Trang này cũng có mục **Vừa phân tích vừa ghi kết quả**: chọn video từ HF
+Bucket, nhập URL máy xử lý qua tunnel rồi bấm **Bắt đầu và ghi JSONL**. Web
+theo frame mới nhất trong lúc ghi; có thể tua lại phần đã có mà không chạy
+model thêm lần nữa. Video HF được cache riêng trên máy chạy web, sau đó chỉ
+gửi frame model-size tới thiết bị. File JSONL vẫn giữ khi dừng xem hoặc dừng ghi.
+
+`pipeline_total` cộng tiền xử lý, chạy detector, giải mã/NMS, theo dõi và phân
+tích xung đột. Thời gian detector đo từ phía máy chạy ứng dụng. Các số này
+chưa bao gồm đọc video, vẽ ảnh hoặc truyền ảnh qua web.
 
 ---
 

@@ -35,9 +35,12 @@ class FrameReader:
         max_frames: int | None = None,
         stride: int = 1,
         fallback_fps: float = 30.0,
+        start_frame: int = 0,
     ) -> None:
         if stride < 1:
             raise ValueError(f"stride must be >= 1, got {stride}")
+        if start_frame < 0:
+            raise ValueError("start_frame must be nonnegative")
         if max_frames is not None and max_frames < 1:
             raise ValueError(f"max_frames must be >= 1 or None, got {max_frames}")
 
@@ -45,6 +48,7 @@ class FrameReader:
         self.max_frames = max_frames
         self.stride = stride
         self.fallback_fps = fallback_fps
+        self.start_frame = start_frame
 
         if not self.source_path.exists():
             raise FileNotFoundError(f"Input source not found: {self.source_path}")
@@ -66,6 +70,8 @@ class FrameReader:
         )
         emitted = 0
         for idx, img_path in enumerate(files):
+            if idx < self.start_frame:
+                continue
             if idx % self.stride != 0:
                 continue
             with Image.open(img_path) as im:
@@ -99,7 +105,13 @@ class FrameReader:
         if not fps or fps <= 0:
             fps = self.fallback_fps
 
-        idx = 0
+        if self.start_frame and not cap.set(cv2.CAP_PROP_POS_FRAMES, self.start_frame):
+            cap.release()
+            raise RuntimeError(f"Cannot seek to frame {self.start_frame}")
+        if self.start_frame and abs(cap.get(cv2.CAP_PROP_POS_FRAMES) - self.start_frame) > 0.5:
+            cap.release()
+            raise RuntimeError("Video seek did not reach the requested frame")
+        idx = self.start_frame
         emitted = 0
         try:
             while True:

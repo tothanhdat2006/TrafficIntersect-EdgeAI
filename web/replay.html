@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Phát lại bbox + latency · TrafficIntersect</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1120;color:#f3f4f6}
+    *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;padding:24px;max-width:1440px;margin-inline:auto}
+    h1{font-size:24px;margin:0 0 8px}p{color:#aab6c8;line-height:1.6;margin:8px 0 18px}
+    a{color:#38bdf8}.controls,.metrics{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}
+    label{display:flex;flex-direction:column;gap:8px;font-size:14px;color:#cbd5e1}
+    input,select,button{max-width:100%;padding:10px;background:#1f2937;border:1px solid #475569;border-radius:7px;color:inherit}
+    button{cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary{background:#0369a1}.wide{flex:1;min-width:250px}h2{font-size:17px;margin:0 0 12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#aab6c8;font-size:12px}
+    select{min-width:180px}.panel{background:#111827;padding:18px;border:1px solid #253044;border-radius:12px}
+    .metric{flex:1;min-width:150px}.metric span{display:block;font-size:13px;color:#aab6c8}.metric strong{display:block;font-size:24px;margin-top:7px}
+    .stage{position:relative;background:#000;border-radius:10px;overflow:hidden;min-height:180px}
+    video{display:block;width:100%;max-height:75vh;object-fit:contain}canvas{position:absolute;pointer-events:none}
+    #status{font-size:14px;color:#aab6c8;line-height:1.6;margin:12px 0;overflow-wrap:anywhere}
+    #empty{padding:55px 20px;text-align:center;color:#aab6c8}table{border-collapse:collapse;width:100%;font-size:13px;margin-top:16px}
+    th,td{text-align:left;padding:9px;border-bottom:1px solid #253044}th{color:#aab6c8}details{margin-top:18px}summary{cursor:pointer}
+    @media(max-width:600px){body{padding:14px}.controls>label{width:100%}.metric{min-width:120px}}
+  </style>
+</head>
+<body>
+  <h1>Phát lại bbox + latency</h1>
+  <p>Vừa xử lý vừa xem kết quả mới nhất, hoặc mở video gốc và JSONL để phát lại. Bbox và cảnh báo bám theo timestamp nguồn; latency hiển thị là số đo đã ghi.</p>
+  <section class="panel">
+    <h2>Vừa phân tích vừa ghi kết quả</h2>
+    <div class="controls">
+      <label class="wide">Video trên máy hoặc HF Bucket<input id="streamSource" placeholder="hf://buckets/owner/bucket/video/clip.mp4"></label>
+      <label class="wide">Thiết bị xử lý<input id="deviceUrl" value="ws://127.0.0.1:8002/ws/infer"></label>
+    </div>
+    <div class="controls">
+      <label class="wide">Video FLUID từ HF<select id="hfVideo"><option value="">Chọn sau khi tải danh sách</option></select></label>
+      <button id="loadHf">Tải danh sách HF</button>
+      <label>Truyền frame<select id="encoding"><option value="jpeg">JPEG · ít băng thông</option><option value="lossless">Lossless · giữ nguyên đầu vào model</option></select></label>
+      <label>Phân tích<select id="streamMode"><option value="conflict_net">ConflictNet</option><option value="ttc_dgt">TTC + DGT</option><option value="ttc">TTC</option></select></label>
+      <label>Số frame thử · 0 = tất cả<input id="maxFrames" type="number" min="0" value="0" style="width:150px"></label>
+    </div>
+    <div class="controls" style="align-items:center">
+      <label style="flex-direction:row;align-items:center"><input id="requireNpu" type="checkbox" checked> Yêu cầu NPU</label>
+      <button class="primary" id="startRecord">Bắt đầu và ghi JSONL</button><button id="stopRecord" disabled>Dừng ghi</button>
+      <span id="jobStatus" role="status">Chưa có lượt xử lý.</span>
+    </div>
+    <details><summary>Tiến độ xử lý / tải video</summary><pre id="jobLog"></pre></details>
+    <p style="font-size:13px;margin-bottom:0">HF được tải/cache từng video đã chọn trên máy chạy web. Kết quả được lưu dù bạn dừng xem. JPEG có thể làm thay đổi dự đoán; chọn lossless khi đối chiếu model.</p>
+  </section>
+  <div class="panel controls" style="align-items:end">
+    <label class="wide">Lượt ghi trên máy<select id="recordingSelect"><option value="">Chưa tải danh sách</option></select></label>
+    <button id="refreshRecordings">Làm mới</button><button id="watchRecording">Xem kết quả đang ghi</button>
+    <label style="flex-direction:row;align-items:center;padding:10px"><input id="followLatest" type="checkbox" checked>Theo frame mới nhất</label>
+    <a id="downloadLog" hidden>Tải JSONL</a>
+  </div>
+  <div class="panel controls">
+    <label>Video gốc<input id="videoFile" type="file" accept="video/*,.mp4,.avi,.mov"></label>
+    <label>Kết quả từng frame<input id="resultsFile" type="file" accept=".jsonl,.ndjson"></label>
+    <label>Lượt xử lý<select id="segment" disabled><option>Chưa có kết quả</option></select></label>
+    <label>Tốc độ phát<select id="speed"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+  </div>
+  <div id="status" role="status">Chưa chọn video và kết quả. Tốc độ phát lại độc lập với tốc độ suy luận trên thiết bị.</div>
+  <div class="metrics">
+    <div class="panel metric"><span>Frame nguồn</span><strong id="frame">—</strong></div>
+    <div class="panel metric"><span>Detector · host observed</span><strong id="detect">—</strong></div>
+    <div class="panel metric"><span>Pipeline trên thiết bị</span><strong id="pipeline">—</strong></div>
+    <div class="panel metric"><span>Khứ hồi qua mạng (RTT)</span><strong id="rtt">—</strong></div>
+    <div class="panel metric"><span>Bbox / cảnh báo đã lưu</span><strong id="counts">—</strong></div>
+  </div>
+  <div class="stage" id="stage"><div id="empty">Mở video để bắt đầu phát lại.</div><video id="video" controls playsinline hidden></video><canvas id="overlay"></canvas></div>
+  <details><summary>Chi tiết bbox của frame đang xem</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Lớp</th><th>Confidence</th><th>[x1, y1, x2, y2] · pixel gốc</th></tr></thead><tbody id="boxes"></tbody></table></div></details>
+  <p><a href="/">Về ứng dụng</a> · Xanh: phát hiện; đỏ: track có cảnh báo trong log. Không có dòng kết quả tại thời điểm đang xem thì bbox được xóa.</p>
+  <script>
+    const video=document.getElementById('video'), canvas=document.getElementById('overlay'), ctx=canvas.getContext('2d');
+    const status=document.getElementById('status'), segment=document.getElementById('segment');
+    let groups=[], records=[], times=[], videoUrl=null, span=100, current=null, resultsName='', loadRequest=0;
+    let watchToken=0, watching=null, job=null, jobTimer=null;
+    const ms=value=>Number.isFinite(value)?`${value.toFixed(2)} ms`:'—';
+    function resetMetrics(){for(const key of ['frame','detect','pipeline','rtt','counts'])document.getElementById(key).textContent='—';document.getElementById('boxes').replaceChildren();current=null;}
+    function layout(){
+      if(!video.videoWidth)return;
+      const rect=video.getBoundingClientRect(), ratio=video.videoWidth/video.videoHeight;
+      let width=rect.width,height=width/ratio;
+      if(height>rect.height){height=rect.height;width=height*ratio;}
+      canvas.style.width=`${width}px`;canvas.style.height=`${height}px`;
+      canvas.style.left=`${(rect.width-width)/2}px`;canvas.style.top=`${(rect.height-height)/2}px`;
+      canvas.width=Math.max(1,Math.round(Math.min(width*devicePixelRatio,1920)));canvas.height=Math.round(canvas.width/ratio);
+      draw();
+    }
+    function describe(){
+      if(!records.length){status.textContent='Chưa có kết quả JSONL. Chọn đúng video gốc để bbox khớp hình ảnh.';return;}
+      const first=records[0], last=records[records.length-1];
+      status.textContent=`${resultsName} · ${records.length} frame · ${first.backend || 'Không rõ backend'} · ${(first.timestamp_ms/1000).toFixed(1)}–${(last.timestamp_ms/1000).toFixed(1)} s · ${first.width}×${first.height} px. Nguồn: ${first.source || 'không rõ'}`;
+      if(video.videoWidth && (first.width!==video.videoWidth||first.height!==video.videoHeight))status.textContent+=' Kích thước video khác log; hãy kiểm tra nguồn gốc video. Bbox đang được co theo kích thước hiển thị.';
+    }
+    function selectGroup(){
+      records=groups[Number(segment.value)] || [];times=records.map(r=>r.timestamp_ms);
+      span=1000/(records[0]?.source_fps || 10);resetMetrics();describe();draw();
+    }
+    document.getElementById('videoFile').onchange=e=>{
+      const file=e.target.files[0];if(!file)return;
+      if(videoUrl)URL.revokeObjectURL(videoUrl);
+      videoUrl=URL.createObjectURL(file);video.src=videoUrl;video.hidden=false;document.getElementById('empty').hidden=true;
+    };
+    document.getElementById('resultsFile').onchange=async e=>{
+      const file=e.target.files[0];if(!file)return;const request=++loadRequest;
+      stopWatch();
+      status.textContent='Đang đọc kết quả…';
+      try{
+        const text=await file.text();if(request!==loadRequest)return;
+        const parsed=text.split(/\r?\n/).filter(line=>line.trim()).map((line,i)=>{
+          let row;try{row=JSON.parse(line);}catch{throw Error(`JSON không hợp lệ tại dòng ${i+1}`);}
+          if(!Number.isInteger(row.frame_id)||row.frame_id<0||!Number.isFinite(row.timestamp_ms)||row.timestamp_ms<0||!Number.isFinite(row.width)||!Number.isFinite(row.height)||row.width<=0||row.height<=0||!Array.isArray(row.detections))throw Error(`Thiếu dữ liệu frame tại dòng ${i+1}`);
+          for(const det of row.detections)if(!Array.isArray(det.xyxy_px)||det.xyxy_px.length!==4||det.xyxy_px.some(v=>!Number.isFinite(v)))throw Error(`Bbox không hợp lệ tại dòng ${i+1}`);
+          return row;
+        });
+        if(!parsed.length)throw Error('JSONL không có frame nào.');
+        groups=[];let group=[],prev=null;
+        for(const row of parsed){
+          if(prev&&(row.source!==prev.source||row.track_epoch!==prev.track_epoch||row.timestamp_ms<prev.timestamp_ms||row.frame_id<=prev.frame_id)){groups.push(group);group=[];}
+          group.push(row);prev=row;
+        }
+        if(group.length)groups.push(group);
+        segment.replaceChildren();groups.forEach((items,i)=>{const option=document.createElement('option');option.value=i;option.textContent=`Lượt ${i+1} · ${items.length} frame`;segment.append(option);});
+        segment.disabled=false;resultsName=file.name;selectGroup();
+      }catch(error){groups=[];records=[];times=[];resetMetrics();ctx.clearRect(0,0,canvas.width,canvas.height);status.textContent=error.message;}
+    };
+    segment.onchange=selectGroup;document.getElementById('speed').onchange=e=>video.playbackRate=Number(e.target.value);
+    const get=id=>document.getElementById(id);
+    function stopWatch(){watchToken++;watching=null;}
+    async function api(url,options){const response=await fetch(url,options);const data=await response.json();if(!response.ok)throw Error(data.detail||'Không thể tải dữ liệu.');return data;}
+    async function refreshRecordings(){
+      const data=await api('/api/recordings'), selected=get('recordingSelect').value;
+      get('recordingSelect').replaceChildren();
+      for(const row of data.recordings){const option=document.createElement('option');option.value=row.id;option.textContent=`${row.id} · ${row.backend || 'Không rõ backend'}`;get('recordingSelect').append(option);}
+      if(data.recordings.some(row=>row.id===selected))get('recordingSelect').value=selected;
+      if(!data.recordings.length){const option=document.createElement('option');option.value='';option.textContent='Chưa có kết quả';get('recordingSelect').append(option);}
+      const active=data.jobs.find(item=>item.status==='running');
+      if(active&&!job){job=active.id;get('stopRecord').disabled=false;get('startRecord').disabled=true;watchRecording(active.recording);pollJob();}
+    }
+    function followNewest(){
+      if(!get('followLatest').checked||!records.length||video.readyState<1)return;
+      video.pause();const target=records[records.length-1].timestamp_ms/1000;
+      if(Math.abs(video.currentTime-target)>.001)video.currentTime=target;else draw();
+    }
+    function appendRows(rows){
+      for(const row of rows){
+        let group=groups[groups.length-1],prev=group?.[group.length-1];
+        if(!group||prev&&(row.source!==prev.source||row.track_epoch!==prev.track_epoch||row.timestamp_ms<prev.timestamp_ms||row.frame_id<=prev.frame_id)){group=[];groups.push(group);}
+        group.push(row);
+      }
+      const selected=Number(segment.value)||0;segment.replaceChildren();
+      groups.forEach((items,i)=>{const option=document.createElement('option');option.value=i;option.textContent=`Lượt ${i+1} · ${items.length} frame`;segment.append(option);});
+      segment.disabled=false;segment.value=get('followLatest').checked?groups.length-1:Math.min(selected,groups.length-1);
+      records=groups[Number(segment.value)]||[];times=records.map(row=>row.timestamp_ms);span=1000/(records[0]?.source_fps||10);
+      describe();followNewest();draw();
+    }
+    function watchRecording(name){
+      stopWatch();if(!name)return;
+      const token=watchToken;watching=name;groups=[];records=[];times=[];resetMetrics();resultsName=name;
+      const choices=get('recordingSelect');
+      let choice=Array.from(choices.options).find(option=>option.value===name);
+      if(!choice){choice=document.createElement('option');choice.value=name;choice.textContent=name;choices.prepend(choice);}
+      choices.value=name;
+      let offset=0,sourceSet=false;
+      get('downloadLog').href=`/api/recordings/${encodeURIComponent(name)}/download`;get('downloadLog').hidden=false;get('downloadLog').download=name;
+      const poll=async()=>{
+        if(token!==watchToken)return;let delay=600;
+        try{
+          const response=await fetch(`/api/recordings/${encodeURIComponent(name)}/tail?offset=${offset}`);
+          if(token!==watchToken)return;
+          if(response.status===404){status.textContent='Đang chờ frame đầu tiên. Xem tiến độ tải/khởi tạo bên trên.';setTimeout(poll,600);return;}
+          const data=await response.json();if(token!==watchToken)return;if(!response.ok)throw Error(data.detail||'Không thể đọc kết quả.');
+          if(data.waiting)status.textContent='Đang chờ frame đầu tiên. Xem tiến độ tải/khởi tạo bên trên.';
+          offset=data.offset;
+          if(data.video_url&&!sourceSet){
+            if(videoUrl){URL.revokeObjectURL(videoUrl);videoUrl=null;}
+            video.src=data.video_url;video.hidden=false;get('empty').hidden=true;sourceSet=true;
+          }
+          if(data.records.length){choice.textContent=`${name} · ${data.records[0].backend || 'Không rõ backend'}`;appendRows(data.records);}
+          if(data.more)delay=20;
+          if(data.complete&&(!data.more||!data.records.length))return;
+        }catch(error){if(token===watchToken)status.textContent=error.message;}
+        if(token===watchToken)setTimeout(poll,delay);
+      };poll();
+    }
+    get('followLatest').onchange=followNewest;
+    get('refreshRecordings').onclick=()=>refreshRecordings().catch(error=>status.textContent=error.message);
+    get('watchRecording').onclick=()=>watchRecording(get('recordingSelect').value);
+    get('loadHf').onclick=async()=>{
+      get('loadHf').disabled=true;
+      try{
+        const data=await api('/api/hf-videos');get('hfVideo').replaceChildren();
+        const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Chọn video từ HF Bucket';get('hfVideo').append(placeholder);
+        for(const item of data.videos){const option=document.createElement('option');option.value=item.uri;option.textContent=`${item.path} · ${(item.size/1e9).toFixed(2)} GB`;get('hfVideo').append(option);}
+        get('jobStatus').textContent=`Đã tìm thấy ${data.videos.length} video trong bucket công khai.`;
+      }catch(error){get('jobStatus').textContent=error.message;}finally{get('loadHf').disabled=false;}
+    };
+    get('hfVideo').onchange=()=>{if(get('hfVideo').value)get('streamSource').value=get('hfVideo').value;};
+    async function pollJob(){
+      if(!job)return;
+      try{
+        const data=await api(`/api/stream-jobs/${job}`);
+        const labels={running:'Đang chạy và ghi kết quả',done:'Đã hoàn tất',failed:'Lượt xử lý gặp lỗi',stopped:'Đã dừng'};
+        get('jobStatus').textContent=labels[data.status]||data.status;get('jobLog').textContent=data.log;
+        if(data.batch){
+          get('jobStatus').textContent+=` · video ${data.active_video}/${data.total_videos} · ${data.frames_saved.toLocaleString('vi-VN')}/${data.total_frames.toLocaleString('vi-VN')} frame · xong ${data.completed_videos} video`;
+          if(data.phase==='waiting')get('jobStatus').textContent+=' · đang chờ kết nối lại';
+          if(data.recording&&watching!==data.recording&&get('followLatest').checked)watchRecording(data.recording);
+        }
+        if(data.status!=='running'){get('stopRecord').disabled=true;get('startRecord').disabled=false;await refreshRecordings();return;}
+      }catch(error){get('jobStatus').textContent=error.message;}
+      jobTimer=setTimeout(pollJob,1000);
+    }
+    get('startRecord').onclick=async()=>{
+      get('startRecord').disabled=true;
+      try{
+        const data=await api('/api/stream-jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:get('streamSource').value,url:get('deviceUrl').value,max_frames:Number(get('maxFrames').value),conflict_mode:get('streamMode').value,encoding:get('encoding').value,require_npu:get('requireNpu').checked})});
+        if(jobTimer)clearTimeout(jobTimer);job=data.id;get('stopRecord').disabled=false;get('followLatest').checked=true;
+        watchRecording(data.recording);pollJob();
+      }catch(error){get('jobStatus').textContent=error.message;get('startRecord').disabled=false;}
+    };
+    get('stopRecord').onclick=async()=>{if(job){await api(`/api/stream-jobs/${job}/stop`,{method:'POST'});get('stopRecord').disabled=true;}};
+    refreshRecordings().catch(()=>{});
+    function draw(mediaTime=video.currentTime){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const at=mediaTime*1000+1;let lo=0,hi=times.length;
+      while(lo<hi){const mid=(lo+hi)>>1;if(times[mid]<=at)lo=mid+1;else hi=mid;}
+      const row=lo?records[lo-1]:null;
+      if(!row||at-row.timestamp_ms>span+2){if(current!==null)resetMetrics();return;}
+      const sx=canvas.width/row.width,sy=canvas.height/row.height;
+      const conflictIds=new Set((row.conflicts||[]).flatMap(c=>[c.id_a,c.id_b]));
+      ctx.font=`${Math.max(12,canvas.width/90)}px system-ui`;ctx.lineWidth=Math.max(2,canvas.width/700);
+      for(const det of row.detections){
+        const [x1,y1,x2,y2]=det.xyxy_px;ctx.strokeStyle=conflictIds.has(det.track_id)?'#ff5353':'#3bec96';ctx.fillStyle=ctx.strokeStyle;
+        ctx.strokeRect(x1*sx,y1*sy,(x2-x1)*sx,(y2-y1)*sy);ctx.fillText(`${det.class || 'object'} #${det.track_id ?? '?'}`,x1*sx,Math.max(15,y1*sy-5));
+      }
+      if(current===row)return;current=row;
+      document.getElementById('frame').textContent=`${row.frame_id} · ${(row.timestamp_ms/1000).toFixed(2)} s`;
+      document.getElementById('detect').textContent=ms(row.latency_ms?.detect);
+      document.getElementById('pipeline').textContent=ms(row.latency_ms?.pipeline_total);
+      document.getElementById('rtt').textContent=ms(row.latency_ms?.roundtrip);
+      document.getElementById('counts').textContent=`${row.detections.length} / ${(row.conflicts||[]).length}`;
+      const body=document.getElementById('boxes');body.replaceChildren();
+      for(const det of row.detections){const tr=document.createElement('tr');for(const value of [det.track_id ?? '—',det.class,Number.isFinite(det.confidence)?det.confidence.toFixed(3):'—',det.xyxy_px.map(v=>v.toFixed(1)).join(', ')]){const td=document.createElement('td');td.textContent=value;tr.append(td);}body.append(tr);}
+    }
+    video.onloadedmetadata=()=>{layout();describe();if(watching)followNewest();};video.addEventListener('seeked',()=>draw());video.addEventListener('timeupdate',()=>draw());
+    new ResizeObserver(layout).observe(video);
+    if(video.requestVideoFrameCallback){const onFrame=(_,meta)=>{draw(meta.mediaTime);video.requestVideoFrameCallback(onFrame);};video.requestVideoFrameCallback(onFrame);}
+    else{const tick=()=>{if(!video.paused)draw();requestAnimationFrame(tick);};requestAnimationFrame(tick);}
+    window.addEventListener('beforeunload',()=>{if(videoUrl)URL.revokeObjectURL(videoUrl);});
+  </script>
+</body>
+</html>

@@ -47,6 +47,7 @@ def main() -> None:
         evs, _ = pipe.step(f, [d1, d2])
         events.extend(evs)
     assert len(events) >= 1
+    assert all(e.probability is not None and e.ttc_s is None and e.closing_mps is None for e in events), "ConflictNet score must not be presented as TTC or closing speed"
     print(f"[OK] TTC+DGT & ConflictNet smoke test passed (DGT caught staggered crossing; ConflictNet emitted {len(events)} events).")
 
 

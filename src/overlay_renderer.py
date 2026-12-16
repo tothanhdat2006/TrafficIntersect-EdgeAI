@@ -15,6 +15,16 @@ from src.core.schema import ConflictEvent, Detection
 class OverlayRenderer:
     """Draw tracked detections, heading vectors, and ConflictEvent alerts."""
 
+    CLASS_COLORS: dict[str, tuple[int, int, int]] = {
+        "car": (56, 189, 248),
+        "moped": (250, 204, 21),
+        "tricycle": (251, 146, 60),
+        "van": (52, 211, 153),
+        "truck": (167, 139, 250),
+        "bus": (236, 72, 153),
+        "trailer": (192, 132, 252),
+        "pedestrian": (34, 197, 94),
+    }
     NORMAL_COLOR = (255, 165, 0)
     CONFLICT_COLOR = (239, 68, 68)
     VECTOR_COLOR = (56, 189, 248)
@@ -58,6 +68,8 @@ class OverlayRenderer:
         gt_conflicts: list[tuple[int, int, str]] | None = None,
         gt_conflict_boxes: list[tuple[int, str, float, float, float, float]] | None = None,
         conflict_zones: list[tuple[int, int, int, int]] | None = None,
+        conflict_mode: str = "ttc",
+        track_speeds_kmh: dict[int, float] | None = None,
     ) -> np.ndarray:
         h, w = image_rgb.shape[:2]
         scale = max(1, w // 1280)
@@ -75,10 +87,11 @@ class OverlayRenderer:
                 continue
             centers_by_tid[tid] = ((x1 + x2) * 0.5, (y1 + y2) * 0.5)
             is_conflict = tid in conflict_ids
-            color = cls.CONFLICT_COLOR if is_conflict else cls.NORMAL_COLOR
+            color = cls.CONFLICT_COLOR if is_conflict else cls.CLASS_COLORS.get(det.cls, cls.NORMAL_COLOR)
             width = (3 if is_conflict else 2) * scale
             draw.rectangle([x1, y1, x2, y2], outline=color, width=width)
-            tag = f"#{tid} {det.cls} {det.conf:.2f}"
+            spd = track_speeds_kmh.get(tid) if track_speeds_kmh else None
+            tag = f"#{tid} {det.cls} {spd:.0f}km/h" if spd is not None else f"#{tid} {det.cls} {det.conf:.2f}"
             draw.text((x1 + 2, max(0.0, y1 - 12 * scale)), tag, fill=color)
 
             if track_vectors_px and tid in track_vectors_px:
@@ -94,7 +107,9 @@ class OverlayRenderer:
             if ca and cb:
                 draw.line([ca, cb], fill=cls.CONFLICT_COLOR, width=3 * scale)
                 mx, my = (ca[0] + cb[0]) * 0.5, (ca[1] + cb[1]) * 0.5
-                draw.text((mx + 4, my - 12 * scale), f"TTC={ev.ttc_s:.2f}s", fill=cls.CONFLICT_COLOR)
+                metric_name = "T predict" if conflict_mode == "ttc_dgt" else "TTC"
+                label = f"Score={ev.probability:.2f}" if ev.probability is not None else f"{metric_name}={ev.ttc_s:.2f}s" if ev.ttc_s is not None else "Conflict"
+                draw.text((mx + 4, my - 12 * scale), label, fill=cls.CONFLICT_COLOR)
             if H_ground_to_img is not None:
                 pt = np.array([ev.point_m[0], ev.point_m[1], 1.0], dtype=np.float64)
                 px = H_ground_to_img @ pt
@@ -104,8 +119,10 @@ class OverlayRenderer:
                     draw.ellipse([ix - r, iy - r, ix + r, iy + r], outline=cls.CONFLICT_COLOR, width=2 * scale)
 
         status = f"Tracks: {len(detections)} | Conflicts: {len(events)}"
-        if events:
-            status += f" (min TTC={min(ev.ttc_s for ev in events):.2f}s)"
+        ttcs = [ev.ttc_s for ev in events if ev.ttc_s is not None]
+        if ttcs:
+            metric_name = "min T predict" if conflict_mode == "ttc_dgt" else "min TTC"
+            status += f" ({metric_name}={min(ttcs):.2f}s)"
         gt_centers: dict[int, tuple[float, float]] = {}
         if gt_boxes is not None:
             for gtid, gcls, gx1, gy1, gx2, gy2 in gt_boxes:

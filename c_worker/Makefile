@@ -1,12 +1,13 @@
 # Build on Arduino VENTUNO Q:
-#   make QNN_INC=/home/arduino/ventunoq/c/include/QNN QNN_H=/home/arduino/ventunoq/c
-QNN_H ?= ../../Buoi6/ventunoq/c
-QNN_INC ?= ../../Buoi6/ventunoq/c/include/QNN
+#   make
+# For an SDK outside /usr/include/QNN: make QNN_INC=/path/to/include/QNN
+QNN_H ?= .
+QNN_INC ?= /usr/include/QNN
 CFLAGS = -O2 -Wall -Wno-unused-function -I$(QNN_H) -I$(QNN_INC)
 
 all: npu_worker
 
-npu_worker: npu_worker.c
+npu_worker: npu_worker.c qnn.h
 	gcc $(CFLAGS) -o $@ $< -ldl -lm
 
 clean:

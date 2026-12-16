@@ -1,319 +1,165 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TrafficIntersect Edge AI · VENTUNO Q</title>
-  <style>
-    :root { --bg: #0b1120; --card: #111827; --border: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --accent: #38bdf8; --danger: #ef4444; --ok: #22c55e; }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px 24px; min-height: 100vh; display: flex; flex-direction: column; font-size: 16px; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; border-bottom: 1px solid var(--border); padding-bottom: 14px; font-size: 22px; }
-    .badge { background: #1e293b; border: 1px solid #334155; padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--accent); }
-    .grid { flex: 1; display: grid; grid-template-columns: 2.2fr 1fr; gap: 20px; align-items: stretch; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; }
-    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
-    select, button, input[type="file"] { background: #1f2937; color: var(--text); border: 1px solid #374151; border-radius: 8px; padding: 9px 14px; font-size: 15px; cursor: pointer; }
-    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
-    button.danger { background: #b91c1c; border-color: #991b1b; }
-    .stage { flex: 1; width: 100%; background: #000; border-radius: 10px; overflow: hidden; min-height: 540px; display: flex; align-items: center; justify-content: center; }
-    .stage img { width: 100%; height: 100%; object-fit: contain; display: none; }
-    .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 18px; }
-    .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
-    .kpi .label { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi .val { font-size: 34px; font-weight: 700; margin-top: 6px; }
-    .kpi.alert { border-color: var(--danger); background: #2a0f14; }
-    .bar-row { margin: 12px 0; font-size: 15px; }
-    .bar-bg { background: #1e293b; height: 12px; border-radius: 6px; overflow: hidden; margin-top: 6px; }
-    .bar-fill { height: 100%; background: var(--accent); transition: width 0.15s; }
-    .alerts { max-height: 360px; min-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-right: 6px; scrollbar-width: thin; scrollbar-color: #475569 #0f172a; }
-    .alerts::-webkit-scrollbar { width: 8px; }
-    .alerts::-webkit-scrollbar-track { background: #0f172a; border-radius: 6px; }
-    .alerts::-webkit-scrollbar-thumb { background: #475569; border-radius: 6px; }
-    .alert-item { background: #1e1b2e; border-left: 4px solid var(--danger); padding: 10px 12px; border-radius: 6px; font-size: 14px; cursor: pointer; line-height: 1.4; }
-    @media (max-width: 1024px) { .grid { grid-template-columns: 1fr; } .stage { min-height: 360px; } }
-  </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>TrafficIntersect · Traffic Management</title>
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <script src="/assets/navigation.js" defer></script>
+  <script src="/assets/visualization.js" defer></script>
+  <script src="/assets/inference.js" defer></script>
+  <script src="/assets/engineering.js" defer></script>
 </head>
 <body>
-  <header>
-    <div><strong>TrafficIntersect Edge AI</strong> <span style="color:var(--muted)">· FLUID Conflict Visualizer</span></div>
+  <a class="skip-link" href="#mainContent">Đến nội dung chính</a>
+  <header class="topbar">
+    <a class="brand-lockup" href="/?view=operations" aria-label="TrafficIntersect Operations">
+      <span class="brand-mark" aria-hidden="true">TI</span>
+      <span><strong>TrafficIntersect</strong><small>TRAFFIC MANAGEMENT / EDGE AI</small></span>
+    </a>
+    <div class="topbar-meta">
+      <span class="connection-state"><span class="status-dot" id="connectionDot"></span><span id="connectionText">Đang kết nối</span></span>
+      <span id="runtimeBadge" class="badge">Đang tải runtime</span>
+    </div>
   </header>
 
-  <div class="grid">
-    <div class="card">
-      <div class="controls">
-        <select id="videoSelect"></select>
-        <input type="file" id="uploadInput" accept=".mp4,.avi,.mov" style="display:none;" />
-        <button id="uploadBtn">📤 Upload MP4</button>
-        <select id="modeSelect">
-          <option value="conflict_net">ConflictNet (Level 3)</option>
-          <option value="ttc_dgt">Rule-based (TTC + DGT)</option>
-          <option value="ttc">Rule-based (TTC only)</option>
-        </select>
-        <label style="font-size:15px;">Conf: <span id="confVal">0.25</span>
-          <input type="range" id="confSlider" min="0.10" max="0.70" step="0.05" value="0.25" style="width:100px;" />
-        </label>
-        <label style="font-size:15px;">FPS: <span id="fpsVal">10</span>
-          <input type="range" id="fpsSlider" min="2" max="25" step="1" value="10" style="width:90px;" />
-        </label>
-        <button class="primary" id="startBtn">▶ Start Video</button>
-        <button id="pauseBtn">⏸ Pause</button>
-        <button id="nextConflictBtn" style="display:none; background:#7c3aed; border-color:#6d28d9; font-weight:600;">⏭ Next Conflict</button>
-        <button id="zoneBtn" style="background:#dc2626; border-color:#b91c1c; font-weight:600;">🟥 Zone: ON</button>
-        <button id="gtBtn" style="display:none; background:#15803d; border-color:#166534; font-weight:600;">👁 Show GT</button>
-        <button id="camBtn">📷 Browser Cam</button>
-      </div>
-      <div id="gtStatsBar" style="display:none; margin-bottom:12px; padding:10px 14px; border-radius:8px; background:#052e16; border:1px solid #166534; font-size:15px; color:#86efac;"></div>
-      <div class="stage">
-        <div id="stagePlaceholder" style="color:var(--muted); font-size:18px; text-align:center; padding:24px;">Chọn video hoặc bật <strong>Browser Cam</strong> rồi nhấn <strong>▶ Start Video</strong></div>
-        <img id="frameImg" alt="Live stream" />
-        <video id="localCam" autoplay playsinline muted style="display:none;"></video>
-        <canvas id="camCanvas" style="display:none;"></canvas>
-      </div>
-    </div>
+  <div class="app-shell">
+    <aside class="nav-rail">
+      <div class="rail-kicker">Workspace</div>
+      <nav class="nav-list" aria-label="Điều hướng chính">
+        <a class="nav-item active" href="/?view=operations" data-view="operations" aria-current="page"><span>01</span>Operations</a>
+        <a class="nav-item" href="/?view=map" data-view="map"><span>02</span>Intersection map</a>
+        <a class="nav-item" href="/?view=events" data-view="events"><span>03</span>Events &amp; conflicts</a>
+        <a class="nav-item" href="/?view=analytics" data-view="analytics"><span>04</span>Traffic analytics</a>
+        <a class="nav-item" href="/?view=replay" data-view="replay"><span>05</span>Recorded replay</a>
+        <a class="nav-item" href="/?view=system" data-view="system"><span>06</span>System &amp; jobs</a>
+      </nav>
+      <div class="rail-bottom"><span class="rail-kicker">Dataset coverage</span><strong id="catalogCount">— video</strong><span id="siteCount">Đang tải các nút giao…</span><small>FLUID · FI / FIDRT / TI</small></div>
+    </aside>
 
-    <div class="card">
-      <div class="kpis">
-        <div class="kpi"><div class="label">Pipeline FPS</div><div class="val" id="kpiFps">0.0</div></div>
-        <div class="kpi"><div class="label">Total Latency</div><div class="val" id="kpiTotal">0 ms</div></div>
-        <div class="kpi"><div class="label">Detected Vehicles &amp; Pedestrians</div><div class="val" id="kpiTracks">0</div></div>
-        <div class="kpi" id="kpiConflictCard"><div class="label">Conflicts</div><div class="val" id="kpiConflicts">0</div></div>
+    <main class="workspace" id="mainContent" tabindex="-1">
+      <div class="workspace-head">
+        <div><div class="eyebrow">TRAFFIC OPERATIONS CENTER</div><h1 id="viewTitle">Giám sát nút giao</h1><p id="viewDescription">Theo dõi video, vị trí đối tượng và cảnh báo xung đột.</p></div>
+        <div class="workspace-clock"><span id="workspaceClock">--:--:--</span><small>ASIA / HO CHI MINH</small></div>
       </div>
+      <div id="appNotice" class="notice" role="status" hidden></div>
 
-      <div style="font-size:16px;font-weight:600;margin-bottom:8px;">Pipeline Latency (<span id="msTot">0</span> ms)</div>
-      <div class="bar-bg" style="height:18px; border-radius:9px; display:flex; margin-top:4px; margin-bottom:10px;">
-        <div id="barDet" style="width:0%; height:100%; background:#ef4444; transition:width 0.15s;" title="Detect"></div>
-        <div id="barNms" style="width:0%; height:100%; background:#22c55e; transition:width 0.15s;" title="NMS"></div>
-        <div id="barTrk" style="width:0%; height:100%; background:#3b82f6; transition:width 0.15s;" title="Tracking"></div>
-        <div id="barCnf" style="width:0%; height:100%; background:#eab308; transition:width 0.15s;" title="Conflict"></div>
-      </div>
-      <div style="display:flex; flex-wrap:wrap; gap:12px; font-size:13px; color:var(--muted);">
-        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#ef4444;margin-right:4px;"></span>Detect <strong id="msDet" style="color:var(--text);">0</strong> ms</span>
-        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#22c55e;margin-right:4px;"></span>NMS <strong id="msNms" style="color:var(--text);">0</strong> ms</span>
-        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#3b82f6;margin-right:4px;"></span>Tracking <strong id="msTrk" style="color:var(--text);">0</strong> ms</span>
-        <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#eab308;margin-right:4px;"></span>Conflict <strong id="msCnf" style="color:var(--text);">0</strong> ms</span>
-      </div>
+      <section class="source-bar" aria-label="Nguồn video đang chọn">
+        <label class="source-picker"><span>NGUỒN VIDEO</span><select id="videoSelect" aria-label="Chọn video"><option value="">Đang tải video…</option></select></label>
+        <span class="badge subtle" id="selectedSite">—</span>
+        <div class="source-actions"><input type="file" id="uploadInput" accept=".mp4,.avi,.mov" hidden><button id="uploadBtn">Upload MP4</button><button class="primary" id="replayInferBtn">Replay infer thật</button></div>
+      </section>
+      <div class="source-caption"><span id="videoInfo">Đang tải danh sách video…</span><span id="calibrationInfo"></span></div>
 
-      <div style="font-size:16px;font-weight:600;margin-top:20px;">Realtime Conflict Alerts</div>
-      <div class="alerts" id="alertList">
-        <div id="emptyAlerts" style="color:var(--muted); font-size:14px;">Chưa ghi nhận xung đột nào.</div>
+      <section class="metrics-section" id="frameMetrics" aria-label="Số liệu của frame đang hiển thị">
+        <div class="section-label"><span>FRAME TELEMETRY</span><span id="metricContext">Chưa có frame · số liệu hiện khi phát video</span></div>
+        <div class="kpis">
+          <div class="kpi"><span class="label">Pipeline throughput</span><div><strong id="kpiFps">—</strong><span class="unit">FPS</span></div><small>1000 / pipeline latency</small></div>
+          <div class="kpi latency-kpi" id="kpiLatencyCard"><span class="label">Pipeline latency</span><div><strong id="kpiTotal">—</strong><span class="unit">ms</span></div><small id="latencyContext">Thời gian xử lý của frame</small></div>
+          <div class="kpi"><span class="label">Đối tượng phát hiện</span><div><strong id="kpiTracks">—</strong><span class="unit">objects</span></div><small>Trong frame đang hiển thị</small></div>
+          <div class="kpi" id="kpiConflictCard"><span class="label">Xung đột model</span><div><strong id="kpiConflicts">—</strong><span class="unit">pairs</span></div><small>Cặp đối tượng trong frame</small></div>
+        </div>
+      </section>
+
+      <section data-view-section="operations" id="operationsView">
+        <div class="operation-layout"><div class="primary-column"><div id="operationsPlayer"></div>
+          <details class="panel config-panel" id="inferenceConfig">
+            <summary>Cấu hình inference &amp; camera trực tiếp</summary>
+            <div class="controls config-fields">
+              <label>Conflict engine<select id="modeSelect"><option value="conflict_net">ConflictNet (Level 3)</option><option value="ttc_dgt">Rule-based · TTC + DGT</option><option value="ttc">Rule-based · TTC</option></select></label>
+              <label>Confidence <output id="confVal">0.25</output><input type="range" id="confSlider" min="0.10" max="0.70" step="0.05" value="0.25"></label>
+              <label>FPS mục tiêu <output id="fpsVal">10</output><input type="range" id="fpsSlider" min="2" max="25" step="1" value="10"></label>
+              <button class="primary" id="startBtn">Start Video</button><button id="camBtn">Browser Cam</button>
+            </div>
+            <div class="live-controls"><label for="rtspUrl">Địa chỉ RTSP</label><div class="controls"><input id="rtspUrl" type="password" placeholder="rtsp://..." autocomplete="off"><button id="rtspBtn">Kết nối RTSP</button><button id="stopLiveBtn">Dừng trực tiếp</button></div>
+              <details><summary>Hiệu chỉnh mặt đường</summary><p>Ma trận homography 3×3 chuyển pixel sang mét. Browser Cam dùng khung hình rộng 640 px.</p><input id="liveCalibration" type="text" aria-label="Ma trận homography" placeholder="[[a,b,c],[d,e,f],[g,h,i]]" autocomplete="off"></details>
+              <p id="liveStatus" role="status">Chưa có nguồn trực tiếp. Cần hiệu chỉnh để tính khoảng cách và xung đột theo mét.</p>
+            </div>
+          </details>
+        </div><aside class="context-column"><div id="operationsMap"></div><div id="operationsAlerts"></div></aside></div>
+      </section>
+
+      <section data-view-section="map" hidden>
+        <div class="map-layout"><div id="mapPrimary"></div><aside class="panel"><div class="panel-head"><h2>Lớp dữ liệu &amp; Đếm vạch</h2><span class="badge subtle">CALIBRATED</span></div><p>Ảnh nền drone FLUID của nguồn đang chọn. Vị trí được chiếu từ video qua homography.</p><div class="map-legend"><span><i class="dot vehicle"></i>Đối tượng được theo dõi</span><span><i class="dot conflict"></i>Đối tượng có cảnh báo model</span></div>
+          <div class="heatmap-controls"><label>Bản đồ nhiệt xung đột<select id="heatmapSource"><option value="off">Tắt lớp nhiệt</option><option value="model" selected>Model ConflictNet</option><option value="gt">Nhãn FLUID (SSM)</option></select></label><p id="heatmapStats" class="muted small">Đang chờ dữ liệu bản ghi…</p></div>
+          <div class="cordon-controls"><h3>Đo lưu lượng qua vạch (Cordon)</h3><div class="controls"><button type="button" id="cordonPresetBtn">4 vạch chuẩn (N/E/S/W)</button><button type="button" id="cordonDrawBtn">Kẻ vạch trên bản đồ</button><button type="button" id="cordonClearBtn">Xóa vạch</button></div><p id="cordonStatus" class="muted small">Dùng 4 vạch chuẩn hoặc nhấn Kẻ vạch rồi chọn 2 điểm trên bản đồ.</p></div>
+          <p class="muted">Khi chuyển view, video đang chạy vẫn giữ nguyên trạng thái. Tọa độ được cập nhật theo frame.</p><button data-go="replay">Mở replay để xem vị trí</button><h3>Nguồn tại nút giao</h3><div id="siteSources" class="source-list"></div></aside></div>
+        <section class="panel cordon-panel" id="cordonTablePanel"><div class="panel-head"><div><h2>Lưu lượng qua vạch đếm ảo (Model-Derived Cordon Counts)</h2><p class="muted small">Đếm duy nhất mỗi track khi cắt qua vạch trên mặt phẳng mét · 1 car = 1.0 PCU · moped = 0.3 · truck = 2.0 · bus = 2.2 · người đi bộ tách riêng (VRU).</p></div><span class="badge" id="cordonSourceBadge">MODEL TRACKS</span></div><div class="table-scroll"><table><thead><tr><th>Tên vạch</th><th>Tổng lượt</th><th>Vào / Ra</th><th>Xe 4 bánh</th><th>Xe 2–3 bánh</th><th>Xe tải / Bus</th><th>VRU (Đi bộ)</th><th>PCU/h</th><th>veh/h</th></tr></thead><tbody id="cordonTableBody"><tr><td colspan="9">Chọn video có bản ghi JSONL để tính lưu lượng qua vạch.</td></tr></tbody></table></div></section>
+      </section>
+
+      <section data-view-section="events" hidden>
+        <div class="event-layout"><div class="primary-column"><div id="eventsFilters"></div><div id="eventsReference"></div></div><aside id="eventsAlerts"></aside></div>
+      </section>
+
+      <section data-view-section="analytics" id="trafficAnalysis" hidden>
+        <div id="analyticsFilters"></div>
+        <section class="eng-kpis" id="engKpiStrip" aria-label="Chỉ số kỹ thuật giao thông"></section>
+        <div class="analysis-summary" id="analysisSummary"></div>
+        <div class="analysis-columns eng-columns">
+          <section class="panel"><div class="panel-head"><h2>Ma trận Origin–Destination (Entry × Exit)</h2><span class="badge reference">FLUID ROUTE</span></div><div id="odMatrixContainer"><p class="muted">Đang chờ dữ liệu O-D…</p></div></section>
+          <section class="panel"><div class="panel-head"><h2>Tháp mức độ nghiêm trọng SSM &amp; Phân vị TTC / PET</h2><span class="badge reference">SURROGATE SAFETY</span></div><div id="ssmPyramidContainer"><p class="muted">Đang chờ dữ liệu SSM…</p></div></section>
+          <section class="panel"><div class="panel-head"><h2>Trễ hành trình &amp; Mức phục vụ (LOS) theo nhánh</h2><span class="badge reference">HCM CONTROL DELAY</span></div><div id="losApproachContainer"><p class="muted">Đang chờ dữ liệu hành trình…</p></div></section>
+          <section class="panel"><div class="panel-head"><h2>Đối chiếu Model đã ghi vs FLUID &amp; Benchmark</h2><span class="badge" id="engModelBadge">MODEL VS GT</span></div><div id="modelVsGtContainer"><p class="muted">Đang chờ bản ghi JSONL…</p></div></section>
+        </div>
+        <div class="analysis-columns">
+          <section class="panel"><div class="panel-head"><h2>Xung đột theo phút</h2><span class="badge reference">FLUID REFERENCE</span></div><div class="bars" id="analysisBars" role="img" aria-label="Biểu đồ xung đột theo từng phút"></div><p class="muted">Mỗi cột là một phút trong khoảng đã chọn, theo nhãn đang lọc.</p></section>
+          <section class="panel"><div class="panel-head"><h2>Lưu lượng theo hướng vào</h2></div><div id="analysisDirections" class="direction-bars"></div><p id="analysisClasses"></p><p id="analysisSignals" class="muted"></p></section>
+          <section class="panel"><div class="panel-head"><h2>Chuyển động qua nút</h2><span class="badge reference">ROUTE LABELS</span></div><div id="analysisTurns" class="direction-bars"></div><p class="muted">Phân bố hướng rẽ từ route labels FLUID trong khoảng thời gian quan sát.</p></section>
+          <section class="panel"><div class="panel-head"><h2>Phạm vi phân tích</h2></div><p>Lưu lượng PCU/h, ma trận O-D, trễ hành trình (LOS ước tính từ độ trễ so với dòng tự do P15) và chỉ số an toàn SSM (TTC/PET) được tổng hợp từ nhãn FLUID và đối chiếu với quỹ đạo model đã ghi.</p><button data-go="events">Tra cứu từng sự kiện</button></section>
+        </div>
+        <div id="analyticsEvents" class="analytics-events"></div>
+      </section>
+
+      <section data-view-section="replay" hidden>
+        <div id="replayControlsSlot"></div>
+        <div class="operation-layout"><div id="replayPlayer"></div><aside class="context-column"><div id="replayMap"></div><div id="replayAlerts"></div></aside></div>
+      </section>
+
+      <section data-view-section="system" id="systemModule" hidden>
+        <div class="system-grid">
+          <div class="panel"><span class="eyebrow">SERVER RUNTIME</span><strong id="systemRuntime">—</strong><p id="systemRuntimeNote" class="muted">Đang kiểm tra…</p></div>
+          <div class="panel"><span class="eyebrow">DATA CATALOG</span><strong id="systemCatalog">—</strong><p id="systemCalibration" class="muted">—</p></div>
+          <div class="panel"><span class="eyebrow">SAVED INFERENCE</span><strong id="systemRecordings">—</strong><p class="muted">JSONL: bbox, timestamp và latency từng frame.</p></div>
+        </div>
+        <section class="panel"><div class="panel-head"><h2>Batch &amp; streaming jobs</h2><span class="muted">Tự cập nhật mỗi 30 giây</span></div><div id="jobsList" class="job-list"><p class="muted">Đang tải trạng thái job…</p></div></section>
+        <section class="panel"><div class="panel-head"><h2>Thư viện kết quả inference</h2><a href="/replay">Streaming &amp; player đầy đủ ↗</a></div><div class="table-scroll"><table><thead><tr><th>Nguồn</th><th>Backend đã ghi</th><th>Kích thước</th><th>Thao tác</th></tr></thead><tbody id="recordingRows"><tr><td colspan="4">Đang tải bản ghi…</td></tr></tbody></table></div></section>
+      </section>
+
+      <div id="sharedModules">
+        <section class="panel player-panel" id="playerModule">
+          <div class="panel-head"><div><span class="eyebrow">VIDEO MONITOR</span><h2 id="monitorSource">Chưa phát nguồn video</h2></div><span class="badge subtle" id="sourceState">IDLE</span></div>
+          <div class="monitor-telemetry"><div><span class="eyebrow">PIPELINE LATENCY</span><div class="latency-readout"><strong id="monitorLatency">—</strong><span>ms</span></div><small id="monitorLatencyContext">Chờ frame inference</small></div><div class="latency-spark"><span>60 frame gần nhất</span><canvas id="latencySpark" width="240" height="56" aria-label="Latency của 60 frame gần nhất"></canvas></div></div>
+          <div class="stage" id="videoStage"><div id="stagePlaceholder"><span class="placeholder-mark" aria-hidden="true">[ TI ]</span><strong>Sẵn sàng quan sát</strong><p>Chọn video rồi mở Replay infer thật để xem kết quả đã ghi.</p></div><img id="frameImg" alt="Khung hình video với bbox inference" style="display:none"><canvas id="trackingCanvas" aria-hidden="true"></canvas><video id="localCam" autoplay playsinline muted hidden></video><canvas id="camCanvas" hidden></canvas></div>
+          <div class="timeline-bar" id="replayTimelineBar" hidden>
+            <div class="timeline-track">
+              <canvas id="conflictTickCanvas" width="900" height="14" aria-hidden="true"></canvas>
+              <input type="range" id="replayScrubber" min="0" max="0" value="0" aria-label="Tua tới frame">
+            </div>
+            <div class="timeline-meta">
+              <span id="timelineTime" class="mono">00:00.0 / 00:00.0</span>
+              <div class="controls">
+                <button type="button" id="stepBackBtn" disabled>-1 Frame</button>
+                <button type="button" id="stepFwdBtn" disabled>+1 Frame</button>
+                <span class="muted small">Space: dừng/phát · ←/→: ±1 frame · Shift+←/→: ±5s · N: cảnh báo kế</span>
+              </div>
+            </div>
+          </div>
+          <div class="playback-toolbar"><div class="controls"><button id="pauseBtn" disabled>Tạm dừng</button><button id="nextConflictBtn" style="display:none">Cảnh báo kế</button><button id="trailBtn" aria-pressed="true">Tracking line: ON</button><button id="zoneBtn" aria-pressed="true">Zone: ON</button><button id="gtBtn" style="display:none">Hiện GT</button></div><span id="framePosition" class="mono">Chưa có frame</span></div>
+          <div id="gtStatsBar" class="notice reference" style="display:none"></div>
+          <details class="latency-panel"><summary>Chi tiết latency · <span id="msTot">—</span> ms</summary><div class="latency-bar"><div id="barDet" title="Detect"></div><div id="barNms" title="NMS"></div><div id="barTrk" title="Tracking"></div><div id="barCnf" title="Conflict"></div></div><div class="latency-legend"><span>Detect <strong id="msDet">—</strong> ms</span><span>NMS <strong id="msNms">—</strong> ms</span><span>Tracking <strong id="msTrk">—</strong> ms</span><span>Conflict <strong id="msCnf">—</strong> ms</span></div></details>
+        </section>
+        <section class="panel map-panel" id="mapSection"><div class="panel-head"><h2>Bản đồ nút giao</h2><span class="badge subtle" id="mapSiteLabel">FLUID</span></div><div class="map-stage"><div id="mapPlaceholder" class="empty-state">Chọn video FLUID để xem bản đồ nút giao.</div><canvas id="mapCanvas" style="display:none" aria-label="Vị trí đối tượng và cảnh báo trên bản đồ FLUID"></canvas></div><div class="map-caption"><span><i class="dot vehicle"></i>Track</span><span><i class="track-line"></i>Đường tracking</span><span><i class="dot conflict"></i>Conflict</span><button class="text-button" data-go="map">Mở rộng ↗</button></div><p class="muted small">Ảnh drone FLUID · đường đi được suy ra từ các vị trí liên tiếp.</p></section>
+        <section class="panel alerts-panel" id="eventsSection"><div class="panel-head"><h2>Cảnh báo theo frame</h2><span class="badge subtle">SESSION</span></div><p class="muted small">Chọn cảnh báo để giữ frame. Hiển thị tối đa 20 mục gần nhất của lượt đang phát.</p><div class="alerts" id="alertList"><div id="emptyAlerts" class="empty-state">Chưa có cảnh báo trong lượt phát.</div></div></section>
+        <section class="panel replay-panel" id="replayPanel"><div class="panel-head"><h2>Replay kết quả inference</h2><span class="badge">RECORDED</span></div><p>Video gốc + bbox và latency đã ghi theo timestamp. Tốc độ phát độc lập với tốc độ inference trên thiết bị.</p><div class="controls replay-fields"><label class="recording-picker">Lượt inference<select id="replayRecording"><option value="">Đang tải…</option></select></label><label>Tốc độ<select id="replaySpeed"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label><label>Conf tối thiểu<input id="replayConf" type="number" min="0" max="1" step="0.05" value="0.25"></label><label class="checkbox-label"><input id="replayLabels" type="checkbox">Hiện ID/lớp/tốc độ</label><label class="checkbox-label"><input id="replayBoxes" type="checkbox" checked>Hiện bbox</label></div><div class="controls"><button class="primary" id="replayStart" disabled>Bắt đầu</button><button id="replayPause" disabled>Tạm dừng</button><button id="replayStep" disabled>Frame kế</button><button id="replayNext" disabled>Cảnh báo kế</button><a href="/replay">Player đầy đủ ↗</a></div><div id="replayStatus" class="muted small" role="status">Đang tải các lượt ghi…</div><div class="muted small" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#38bdf8;margin-right:3px"></i>car</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#facc15;margin-right:3px"></i>moped</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#fb923c;margin-right:3px"></i>tricycle</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#34d399;margin-right:3px"></i>van</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#a78bfa;margin-right:3px"></i>truck</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#ec4899;margin-right:3px"></i>bus</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#c084fc;margin-right:3px"></i>trailer</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#22c55e;margin-right:3px"></i>pedestrian</span><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#ef4444;margin-right:3px"></i>xung đột</span></div></section>
+        <section class="panel" id="analysisFilterModule"><div class="panel-head"><h2>Bộ lọc quan sát</h2><span class="badge reference">FLUID REFERENCE</span></div><div class="analysis-filters controls"><label>Từ giây<input type="number" id="analysisStart" min="0" step="1" value="0"></label><label>Đến giây<input type="number" id="analysisEnd" min="0" step="1" placeholder="Hết video"></label><label>Loại xung đột<select id="analysisKind"><option value="all">Tất cả</option><option value="rear end">Đâm từ phía sau</option><option value="angle">Cắt góc</option><option value="sideswipe">Va quệt bên</option><option value="head on">Đối đầu</option></select></label><label>TTC tối đa (s)<input type="number" id="analysisTtc" min="0" step="0.1" placeholder="Không lọc"></label><button class="primary" id="analysisApply">Phân tích</button><button id="analysisCsv" disabled>Tải CSV</button></div><div id="analysisStatus" class="muted small" role="status">Chọn video FLUID để xem phân tích.</div></section>
+        <section class="panel" id="referenceEventsModule"><div class="panel-head"><h2>Tra cứu xung đột</h2><div class="subtabs" role="tablist" id="eventSourceTabs"><button type="button" class="subtab active" data-event-tab="fluid">Nhãn FLUID (SSM)</button><button type="button" class="subtab" data-event-tab="model">Model đã ghi (ConflictNet)</button><button type="button" id="modelEventsCsv" hidden>Tải CSV Model</button></div></div>
+          <div id="fluidEventsPane"><p class="muted small">Thời gian từ đầu clip. “Xem” mở trực tiếp replay tại 2 giây trước sự kiện (hoặc chạy live nếu server có model).</p><div class="table-scroll analysis-scroll"><table class="analysis-table"><thead><tr><th>Thời gian</th><th>Frame FLUID</th><th>Loại</th><th>Đối tượng</th><th>TTC (s)</th><th></th></tr></thead><tbody id="analysisRows"></tbody></table></div></div>
+          <div id="modelEventsPane" hidden><p class="muted small" id="modelEventsStatus">Các đợt cảnh báo liên tiếp đã được gom nhóm theo cặp đối tượng từ bản ghi model.</p><div class="table-scroll analysis-scroll"><table class="analysis-table"><thead><tr><th>Thời gian</th><th>Khung hình</th><th>Cặp đối tượng</th><th>Độ dài</th><th>Score / TTC</th><th>Vị trí (m)</th><th></th></tr></thead><tbody id="modelEventRows"></tbody></table></div></div>
+        </section>
       </div>
-    </div>
+      <footer class="workspace-footer"><span>TrafficIntersect Edge AI</span><span>FLUID reference labels · Recorded NPU inference · Live camera</span></footer>
+    </main>
   </div>
-
-  <script>
-    const wsProto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${wsProto}://${location.host}/ws/stream`);
-    let camTimer = null;
-
-    function updateNextConflictVisibility() {
-      const opt = document.getElementById("videoSelect").selectedOptions[0];
-      const cnt = opt ? +(opt.dataset.conflicts || 0) : 0;
-      nextConflictBtn.style.display = cnt > 0 ? "inline-block" : "none";
-    }
-
-    async function refreshVideos() {
-      const res = await fetch("/api/videos").then(r => r.json());
-      const sel = document.getElementById("videoSelect");
-      sel.innerHTML = res.videos.map(v => `<option value="${v.path}" data-conflicts="${v.gt_conflicts || 0}">${v.name}</option>`).join("");
-      updateNextConflictVisibility();
-    }
-    document.getElementById("videoSelect").onchange = updateNextConflictVisibility;
-    refreshVideos();
-
-    const uploadInput = document.getElementById("uploadInput");
-    document.getElementById("uploadBtn").onclick = () => uploadInput.click();
-    uploadInput.onchange = async () => {
-      const f = uploadInput.files[0];
-      if (!f) return;
-      const fd = new FormData(); fd.append("file", f);
-      const res = await fetch("/api/upload", { method: "POST", body: fd }).then(r => r.json());
-      await refreshVideos();
-      document.getElementById("videoSelect").value = res.path;
-      uploadInput.value = "";
-    };
-
-    document.getElementById("confSlider").oninput = e => {
-      document.getElementById("confVal").textContent = e.target.value;
-      ws.send(JSON.stringify({ action: "config", conf: +e.target.value, fps: +fpsSlider.value, conflict_mode: modeSelect.value }));
-    };
-    document.getElementById("fpsSlider").oninput = e => {
-      document.getElementById("fpsVal").textContent = e.target.value;
-      ws.send(JSON.stringify({ action: "config", conf: +confSlider.value, fps: +e.target.value, conflict_mode: modeSelect.value }));
-    };
-    document.getElementById("modeSelect").onchange = () => {
-      ws.send(JSON.stringify({ action: "config", conf: +confSlider.value, fps: +fpsSlider.value, conflict_mode: modeSelect.value }));
-    };
-
-    document.getElementById("startBtn").onclick = () => {
-      stopCam();
-      setPaused(false);
-      recentAlerts.clear();
-      document.getElementById("alertList").innerHTML = '<div id="emptyAlerts" style="color:var(--muted); font-size:14px;">Chưa ghi nhận xung đột nào.</div>';
-      ws.send(JSON.stringify({
-        action: "start_video",
-        video: document.getElementById("videoSelect").value,
-        conflict_mode: document.getElementById("modeSelect").value,
-        conf: +document.getElementById("confSlider").value,
-        fps: +document.getElementById("fpsSlider").value
-      }));
-    };
-
-    let paused = false;
-    let showGt = false;
-    let showZone = true;
-    const recentAlerts = new Map();
-    const gtBtn = document.getElementById("gtBtn");
-    const zoneBtn = document.getElementById("zoneBtn");
-    const nextConflictBtn = document.getElementById("nextConflictBtn");
-    const gtStatsBar = document.getElementById("gtStatsBar");
-
-    zoneBtn.onclick = () => {
-      showZone = !showZone;
-      zoneBtn.textContent = showZone ? "🟥 Zone: ON" : "⬜ Zone: OFF";
-      zoneBtn.style.background = showZone ? "#dc2626" : "#1f2937";
-      zoneBtn.style.borderColor = showZone ? "#b91c1c" : "#374151";
-      ws.send(JSON.stringify({ action: "toggle_conflict_zone", show_conflict_zone: showZone }));
-    };
-
-    nextConflictBtn.onclick = () => {
-      stopCam();
-      setPaused(false);
-      ws.send(JSON.stringify({
-        action: "next_conflict",
-        video: document.getElementById("videoSelect").value,
-        conflict_mode: document.getElementById("modeSelect").value
-      }));
-    };
-
-    function setPaused(val) {
-      paused = val;
-      if (!paused) { showGt = false; gtBtn.textContent = "👁 Show GT"; gtStatsBar.style.display = "none"; }
-      gtBtn.style.display = paused ? "inline-block" : "none";
-      document.getElementById("pauseBtn").textContent = paused ? "▶ Resume" : "⏸ Pause";
-    }
-
-    document.getElementById("pauseBtn").onclick = () => {
-      setPaused(!paused);
-      ws.send(JSON.stringify({ action: paused ? "pause" : "resume" }));
-    };
-
-    gtBtn.onclick = () => {
-      showGt = !showGt;
-      gtBtn.textContent = showGt ? "🙈 Hide GT" : "👁 Show GT";
-      ws.send(JSON.stringify({ action: "toggle_gt", show_gt: showGt }));
-    };
-
-    function stopCam() {
-      if (camTimer) { clearInterval(camTimer); camTimer = null; }
-      const v = document.getElementById("localCam");
-      if (v.srcObject) { v.srcObject.getTracks().forEach(t => t.stop()); v.srcObject = null; }
-    }
-
-    document.getElementById("camBtn").onclick = async () => {
-      if (camTimer) { stopCam(); return; }
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      const v = document.getElementById("localCam");
-      v.srcObject = stream;
-      const c = document.getElementById("camCanvas");
-      camTimer = setInterval(() => {
-        if (!v.videoWidth || ws.readyState !== 1) return;
-        c.width = 640; c.height = Math.round(640 * v.videoHeight / v.videoWidth);
-        c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-        ws.send(JSON.stringify({
-          action: "frame",
-          image_b64: c.toDataURL("image/jpeg", 0.75),
-          conflict_mode: document.getElementById("modeSelect").value,
-          conf: +document.getElementById("confSlider").value
-        }));
-      }, 150);
-    };
-
-    ws.onmessage = ev => {
-      const d = JSON.parse(ev.data);
-      const src = "data:image/jpeg;base64," + d.image_b64;
-      const imgEl = document.getElementById("frameImg");
-      imgEl.src = src;
-      imgEl.style.display = "block";
-      document.getElementById("stagePlaceholder").style.display = "none";
-      if (d.action === "zone_frame") {
-        return;
-      }
-      if (d.action === "gt_frame") {
-        if (d.gt_stats) {
-          gtStatsBar.style.display = "block";
-          gtStatsBar.textContent = d.gt_stats.available
-            ? `GT Boxes: ${d.gt_stats.gt_boxes} | Pred Boxes: ${d.gt_stats.pred_boxes} | Frame IoU: ${d.gt_stats.mean_iou} | GT Conflicts: ${d.gt_stats.gt_conflicts}`
-            : "Chưa tìm thấy file *_gt.json đi kèm video trong data/.";
-        } else {
-          gtStatsBar.style.display = "none";
-        }
-        return;
-      }
-      if (d.gt_conflict_count !== undefined) {
-        nextConflictBtn.style.display = d.gt_conflict_count > 0 ? "inline-block" : "none";
-      }
-      document.getElementById("kpiFps").textContent = d.latency.fps;
-      document.getElementById("kpiTotal").textContent = d.latency.total + " ms";
-      document.getElementById("msTot").textContent = d.latency.total;
-      document.getElementById("kpiTracks").textContent = d.tracks;
-      document.getElementById("kpiConflicts").textContent = d.conflicts.length;
-      document.getElementById("kpiConflictCard").classList.toggle("alert", d.conflicts.length > 0);
-
-      const tot = Math.max(d.latency.detect + d.latency.nms + d.latency.tracking + d.latency.conflict, 1e-3);
-      for (const [k, id] of [["detect", "Det"], ["nms", "Nms"], ["tracking", "Trk"], ["conflict", "Cnf"]]) {
-        document.getElementById("ms" + id).textContent = d.latency[k];
-        document.getElementById("bar" + id).style.width = ((d.latency[k] / tot) * 100).toFixed(1) + "%";
-      }
-
-      const alerts = [
-        ...(d.conflicts || []).map(c => ({
-          label: `Frame #${d.frame_id} | #${c.id_a} ↔ #${c.id_b} | TTC=${c.ttc_s}s | v_close=${c.closing_mps} m/s`,
-          crop_b64: c.crop_b64,
-          isGt: false,
-        })),
-        ...(d.gt_conflicts || []).map(c => ({
-          label: `Frame #${d.frame_id} | GT #${c.id_a} ↔ #${c.id_b} (${c.type})`,
-          crop_b64: c.crop_b64,
-          isGt: true,
-        })),
-      ];
-      if (alerts.length > 0) {
-        const list = document.getElementById("alertList");
-        const emptyEl = document.getElementById("emptyAlerts");
-        if (emptyEl) emptyEl.remove();
-        for (const a of alerts) {
-          const [idLo, idHi] = a.label.match(/#(\d+)\s*↔\s*#(\d+)/)?.slice(1).map(Number).sort((x, y) => x - y) || [0, 0];
-          const pairKey = `${a.isGt ? "gt" : "pred"}:${idLo}-${idHi}`;
-          const prev = recentAlerts.get(pairKey);
-          if (prev && Math.abs(d.frame_id - prev.frameId) <= 20 && prev.el.isConnected) {
-            prev.frameId = d.frame_id;
-            prev.txt.textContent = a.label;
-            if (a.crop_b64 && prev.img) prev.img.src = "data:image/jpeg;base64," + a.crop_b64;
-            list.prepend(prev.el);
-            continue;
-          }
-          const item = document.createElement("div");
-          item.className = "alert-item";
-          if (a.isGt) item.style.borderLeftColor = "#a855f7";
-          const txt = document.createElement("div");
-          txt.textContent = a.label;
-          item.appendChild(txt);
-          let cropImg = null;
-          if (a.crop_b64) {
-            cropImg = document.createElement("img");
-            cropImg.src = "data:image/jpeg;base64," + a.crop_b64;
-            cropImg.style.cssText = "width:100%; max-height:130px; object-fit:contain; border-radius:6px; margin-top:6px; border:1px solid rgba(239,68,68,0.45); background:#000;";
-            item.appendChild(cropImg);
-          }
-          item.onclick = () => { setPaused(true); ws.send(JSON.stringify({ action: "pause" })); document.getElementById("frameImg").src = src; };
-          list.prepend(item);
-          recentAlerts.set(pairKey, { frameId: d.frame_id, el: item, txt, img: cropImg });
-        }
-        while (list.children.length > 20) list.removeChild(list.lastChild);
-        list.scrollTop = 0;
-      }
-    };
-  </script>
 </body>
 </html>

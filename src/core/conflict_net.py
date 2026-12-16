@@ -61,6 +61,40 @@ def compute_pair_step_features(
     )
 
 
+def compute_pair_features_batch(
+    pos_a: np.ndarray, vel_a: np.ndarray, hdg_a: np.ndarray, area_ratio_a: np.ndarray,
+    pos_b: np.ndarray, vel_b: np.ndarray, hdg_b: np.ndarray, area_ratio_b: np.ndarray,
+) -> np.ndarray:
+    """Vectorized compute_pair_step_features for N pairs at once -> float32 array of shape (N, 12)."""
+    pos_a, vel_a = np.asarray(pos_a, dtype=np.float64), np.asarray(vel_a, dtype=np.float64)
+    pos_b, vel_b = np.asarray(pos_b, dtype=np.float64), np.asarray(vel_b, dtype=np.float64)
+    hdg_a, hdg_b = np.asarray(hdg_a, dtype=np.float64), np.asarray(hdg_b, dtype=np.float64)
+    dx, dy = pos_b[:, 0] - pos_a[:, 0], pos_b[:, 1] - pos_a[:, 1]
+    c, s = np.cos(-hdg_a), np.sin(-hdg_a)
+    dist = np.hypot(dx, dy)
+    dvx, dvy = vel_b[:, 0] - vel_a[:, 0], vel_b[:, 1] - vel_a[:, 1]
+    closing = -(dx * dvx + dy * dvy) / (dist + 1e-6)
+    d_theta = hdg_b - hdg_a
+    sp_a, sp_b = np.hypot(vel_a[:, 0], vel_a[:, 1]), np.hypot(vel_b[:, 0], vel_b[:, 1])
+    return np.stack(
+        [
+            (c * dx - s * dy) / 30.0,
+            (s * dx + c * dy) / 30.0,
+            dist / 30.0,
+            (c * dvx - s * dvy) / 15.0,
+            (s * dvx + c * dvy) / 15.0,
+            closing / 15.0,
+            np.cos(d_theta),
+            np.sin(d_theta),
+            sp_a / 15.0,
+            sp_b / 15.0,
+            np.clip(np.asarray(area_ratio_a, dtype=np.float64), 0.0, 2.0),
+            np.clip(np.asarray(area_ratio_b, dtype=np.float64), 0.0, 2.0),
+        ],
+        axis=1,
+    ).astype(np.float32)
+
+
 def build_conflict_net():
     """Build PyTorch ConflictNet using only NPU-safe 4D Conv2d + Linear ops."""
     import torch
