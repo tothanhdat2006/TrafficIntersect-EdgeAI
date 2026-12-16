@@ -66,6 +66,17 @@ class RecordedVideo:
                 if not self.cap.isOpened():
                     raise ValueError("Không đọc được video gốc.")
                 self.fps = float(self.first.get("source_fps") or self.cap.get(cv2.CAP_PROP_FPS) or 10)
+            self._default_calib = self.first.get("calibration")
+            if self._default_calib is None and not self.is_hf_images:
+                calib_file = root / "data" / "calibrations.json"
+                if calib_file.is_file():
+                    calibs = json.loads(calib_file.read_text(encoding="utf-8"))
+                    s_path = Path(self.first["source"])
+                    site = next((p.upper() for p in s_path.parts if p.upper() in {"FI", "FIDRT", "TI"}), None)
+                    if site is None and "fluid/video" in s_path.as_posix().lower():
+                        site = "FIDRT"
+                    if site and f"{site}/{s_path.stem}" in calibs:
+                        self._default_calib = calibs[f"{site}/{s_path.stem}"]
             self.next_decoded_frame = 0
             self.cached_frame = None
             self.cached_id = -1
@@ -157,7 +168,7 @@ class RecordedVideo:
         font = ImageFont.load_default(size=12)
         events = row.get("conflicts", [])
         conflict_ids = {event[key] for event in events for key in ("id_a", "id_b")}
-        calib_raw = row.get("calibration") or self.first.get("calibration")
+        calib_raw = row.get("calibration") or self._default_calib
         speeds_kmh: dict[int, float] = {}
         if calib_raw is not None and len(calib_raw) == 9:
             if index == self._last_speed_index:

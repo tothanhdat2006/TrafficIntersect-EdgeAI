@@ -18,6 +18,9 @@ Các giải pháp đếm phương tiện hay đo khoảng cách điểm ảnh 2D
 
 ## Demo & Giao diện giám sát
 
+- **Clip 45s FIDRT (`20250120_video`, xung đột khớp GT `score=0.71` & `0.63`):** https://drive.google.com/open?id=1cQeGA2O2fsJGA3f1_kMJOWxlHblDSgDI
+- **Clip 45s FI (`20250121_video-2`, xung đột khớp GT `score=0.68`):** https://drive.google.com/open?id=1LsbyGpx8L6FJ9YOvpfe4IS24dCR04DCu
+- **Clip 45s TI (`20250529_video-2`, xung đột khớp GT `score=0.69`):** https://drive.google.com/open?id=1kkc2sPEN1wpmMm33tLW9Gwjg8JJa7d9t
 - **Video demo Operations 2m44s (NPU liên tục có xung đột, bbox 8 màu & tốc độ km/h):** https://drive.google.com/open?id=1lc_qwfi5udNvDAy49DFOkAzjGvJmU2lh
 - **Video demo Operations (NPU liên tục, bbox 8 màu & tốc độ km/h):** https://drive.google.com/open?id=1sGQyVkSLvuQX591MQNgGAtj9L0-ljBuf
 - **Video demo toàn bộ Traffic Engineering (có phụ đề tính năng):** https://drive.google.com/open?id=1tbD4BJ91elowXN80J3YvL6j7R7dEliHX

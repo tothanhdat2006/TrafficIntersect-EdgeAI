@@ -15,8 +15,10 @@ URL = "http://127.0.0.1:8010/"
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--video", default="20250525_video.mp4", help="Substring to match in #videoSelect")
+    parser.add_argument("--recording", default="full14_20250525_video.jsonl", help="Recording filename in #replayRecording")
     parser.add_argument("--seek-index", type=int, default=3740)
-    parser.add_argument("--duration", type=float, default=20.0)
+    parser.add_argument("--duration", type=float, default=45.0)
     parser.add_argument("--output", type=Path, default=Path("outputs/demo_web_operations_conflict.mp4"))
     args = parser.parse_args()
 
@@ -32,25 +34,26 @@ def main() -> None:
             )
             page = context.new_page()
             page.goto(URL, wait_until="networkidle")
-            page.wait_for_selector("#videoSelect option[value*='20250525']", state="attached", timeout=15000)
+            page.wait_for_selector("#videoSelect option[value*='2025']", state="attached", timeout=15000)
 
             opt_val = page.eval_on_selector(
                 "#videoSelect",
-                "sel => Array.from(sel.options).find(o => o.value.includes('20250525_video.mp4'))?.value || sel.options[1]?.value",
+                """(sel, match) => Array.from(sel.options).find(o => o.value.includes(match))?.value || sel.options[1]?.value""",
+                args.video,
             )
             page.select_option("#videoSelect", opt_val)
             page.click("#replayInferBtn")
 
-            # Wait until #replayRecording is populated specifically for 20250525_video
             page.wait_for_function(
-                """() => {
+                """(rec) => {
                     const sel = document.getElementById('replayRecording');
                     if (!sel) return false;
-                    return Array.from(sel.options).some(o => o.value.includes('full14_20250525_video.jsonl'));
+                    return Array.from(sel.options).some(o => o.value.includes(rec));
                 }""",
+                arg=args.recording,
                 timeout=15000,
             )
-            page.select_option("#replayRecording", "full14_20250525_video.jsonl")
+            page.select_option("#replayRecording", args.recording)
 
             if not page.is_checked("#replayLabels"):
                 page.check("#replayLabels")
