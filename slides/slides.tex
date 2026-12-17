@@ -1,0 +1,226 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{default}
+\usecolortheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\usepackage{fontspec}
+\setsansfont{Segoe UI}
+\setmonofont{Consolas}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\renewcommand{\arraystretch}{1.3}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\definecolor{Navy}{HTML}{1D4ED8}
+\definecolor{Teal}{HTML}{0284C7}
+\definecolor{Sky}{HTML}{BAE6FD}
+\definecolor{BgLight}{HTML}{F8FAFC}
+\definecolor{Coral}{HTML}{DC2626}
+\definecolor{GreenOK}{HTML}{16A34A}
+
+\setbeamercolor{background canvas}{bg=BgLight}
+\setbeamercolor{frametitle}{bg=Navy,fg=white}
+\setbeamercolor{itemize item}{fg=Teal}
+\setbeamerfont{frametitle}{series=\bfseries,size=\large}
+\addtobeamertemplate{frametitle}{\vspace*{0.22em}}{\vspace*{0.18em}}
+
+\graphicspath{{figures/}}
+
+\begin{document}
+
+{
+\setbeamercolor{background canvas}{bg=Navy}
+\begin{frame}[plain]
+  \vspace{1.05cm}
+  {\color{Sky}\rule{2.8cm}{2.5pt}}\\[0.45cm]
+  {\Huge\bfseries\color{white} TrafficIntersect-EdgeAI}\\[0.38cm]
+  {\Large\color{Sky!40!white} Phát hiện sớm xung đột giao thông thời gian thực trên Arduino VENTUNO Q}\\[0.75cm]
+  {\normalsize\bfseries\color{Sky} Bộ dữ liệu FLUID · YOLO26n + ConflictNet (W8A16)}\\[0.35cm]
+  {\normalsize\bfseries\color{white} Thành viên: Tô Thành Đạt · Lê Gia Phúc}
+\end{frame}
+}
+
+\begin{frame}{1A · Bài toán: Giám sát nút giao góc cao \& cảnh báo sớm va chạm}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \includegraphics[width=\textwidth]{fig0_problem_static.png}\\[0.15em]
+      \centering\scriptsize\textit{\color{gray}Video thực tế FLUID (0:33--0:38): quỹ đạo, hướng di chuyển \& vận tốc phương tiện}
+    \end{column}
+    \begin{column}{0.41\textwidth}
+      \footnotesize
+      \textbf{\color{Teal}Đầu vào}
+      \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+        \item Camera nút giao góc cao (4K @ 10 FPS)
+        \item 8 lớp: ô tô, xe máy, buýt, tải, người đi bộ...
+      \end{itemize}
+      \vspace{0.15em}
+      \textbf{\color{Navy}Nhiệm vụ cốt lõi}
+      \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+        \item Nhận diện xe \& theo dõi quỹ đạo
+        \item Cảnh báo sớm va chạm ($TTC \le 2\text{ s}$)
+      \end{itemize}
+      \vspace{0.15em}
+      \textbf{\color{GreenOK}Đầu ra mong muốn}
+      \begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+        \item Khoanh vùng xe xung đột realtime
+        \item Chạy trực tiếp trên Arduino VENTUNO Q
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{1B · Thách thức góc cao 4K \& Lý do xử lý tại biên thay vì Đám mây}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \textbf{\color{Navy}\large Khó khăn từ góc nhìn nút giao}
+      \vspace{0.4em}
+      \begin{itemize}
+        \item Xe song song (3.5--4 m) \& hàng chờ đèn đỏ dễ báo nhầm
+        \item Xe tải/buýt dài (8--14 m): tâm xa nhưng đầu/đuôi sát
+        \item Camera giữa các video lệch \texttt{70--273 px}
+        \item Xe máy chỉ $\sim$\texttt{8x4 px} ở đầu vào \texttt{384x640}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \colorbox{Coral!8}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+        \textbf{\color{Coral}Nếu gửi lên Đám mây (Cloud)}\\[0.2em]
+        \footnotesize
+        $\bullet$ Stream 4K liên tục tốn băng thông \& chi phí server\\
+        $\bullet$ Độ trễ mạng dễ lỡ cửa sổ cảnh báo $TTC \le 2.0\text{ s}$\\
+        $\bullet$ Mất tác dụng khi rớt mạng, lộ ảnh đường phố
+      }}\\[0.55em]
+      \colorbox{GreenOK!10}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+        \textbf{\color{GreenOK!70!black}Chạy tại biên (VENTUNO Q NPU)}\\[0.2em]
+        \footnotesize
+        $\bullet$ Suy luận 2 model NPU chỉ $\sim$\textbf{3.04 ms/frame} --- chạy offline\\
+        $\bullet$ Chỉ gửi cảnh báo \& ảnh crop \texttt{1.75x} khi có xung đột\\
+        $\bullet$ Nhanh hơn CPU $\approx$64x (Detect) \& $\approx$881x (ConflictNet)
+      }}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{2 · Mức 3: Tự huấn luyện 2 model NPU + Homography \& Streaming PC$\leftrightarrow$Board}
+  \centering
+  \colorbox{Navy!6}{\parbox{0.96\textwidth}{\centering\bfseries\color{Navy} Mức 3: Finetune YOLO26n \quad+\quad ConflictNet \quad+\quad C-QNN Worker \& PC$\leftrightarrow$Board Streaming}}\\[0.5em]
+  \includegraphics[width=0.98\textwidth]{fig1_pipeline.png}
+\end{frame}
+
+\begin{frame}{3 · 3 rào cản kỹ thuật khi đưa 2 model lên NPU \& Cách khắc phục}
+  \centering
+  \includegraphics[width=0.96\textwidth]{fig2_split_outputs.png}
+\end{frame}
+
+\begin{frame}{4 · Lượng tử W8A16: Giữ nguyên Recall, giảm File Size >3x, trễ +0.09 ms}
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig3_quantization.png}\\[0.45em]
+  \small
+  \colorbox{GreenOK!10}{\parbox{0.96\textwidth}{\centering\bfseries\color{GreenOK!70!black} Kết luận: Chọn W8A16 --- Recall 0.804 (Prec 0.712, -0.010) \quad|\quad Size 3.2 MB (-68\%) \quad|\quad Latency 2.95 ms (+0.09 ms)}}
+\end{frame}
+
+\begin{frame}{5 · NPU tăng tốc Detect $\approx$64x và ConflictNet $\approx$881x, vượt ngưỡng 10 FPS}
+  \centering
+  \includegraphics[width=0.90\textwidth]{fig4_latency_and_quality.png}\\[0.35em]
+  \scriptsize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{L{3.7cm}cccc}
+    \toprule
+    \textbf{Môi trường} & \textbf{Detect} & \textbf{NMS + Track (CPU)} & \textbf{ConflictNet} & \textbf{Tổng / Tốc độ} \\
+    \midrule
+    ONNX CPU (PC Fallback) & 190.08 ms & 23.94 ms & 80.23 ms & 294.25 ms (\textbf{3.40 FPS}) \\
+    \textbf{NPU VENTUNO Q (W8A16)} & \textbf{2.95 ms} & \textit{(CPU)} & \textbf{0.091 ms} & \textbf{$\sim$3.04 ms NPU (>10 FPS)} \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{5 (tiếp) · Độ chính xác toàn pipeline: Finetune \& ConflictNet}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{center}
+  \begin{tabular}{L{2.85cm}L{2.85cm}L{3.35cm}L{3.05cm}}
+    \toprule
+    \textbf{Thành phần} & \textbf{Baseline} & \textbf{Đề xuất} & \textbf{Kết quả nổi bật} \\
+    \midrule
+    Detector YOLO26n (24.501 nhãn test) & COCO Pretrained Recall 0.011 & \textbf{YOLO26n Finetuned Recall 0.864 / Prec 0.823} & Tâm bbox 4K: 8.7 px $\rightarrow$ 2.3 px \\
+    Tracker (1.200 frame) & Mặc định 2.5m/30/5 144/198 (72.7\%) & Grid best 3.5m/30/5 145/198 (73.2\%) & ID switch chủ yếu do xe máy nhỏ 4K \\
+    Conflict Detection (3 video · 3 nút giao) & TTC+DGT P=0.052 · F1=0.085 & \textbf{ConflictNet (th=0.5) P=0.255 · F1=0.239} & Precision $\approx$5x · F1 $\approx$2.8x · NPU 0.091 ms \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \colorbox{Navy!5}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+        \textbf{\color{Navy}Chi tiết Detector (Test 4 video)}\\[0.15em]
+        \footnotesize
+        $\bullet$ \texttt{car} (13.705 nhãn): Recall \textbf{0.965} | Prec 0.911\\
+        $\bullet$ \texttt{moped} (8.871 nhãn): Recall \textbf{0.828} | Prec 0.754
+      }}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \colorbox{Teal!8}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+        \textbf{\color{Teal}Triển khai thực tế \& Kiểm chứng}\\[0.15em]
+        \footnotesize
+        $\bullet$ Đã chạy cả 2 model trên VENTUNO Q thật (QDC · QAIRT 2.49)\\
+        $\bullet$ Latency trên do AI Hub; đang đo batch 14 video qua streaming
+      }}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{6 · Demo hệ thống trên 3 nút giao}
+  \centering
+  \includegraphics[height=0.76\textheight]{fig_demo_poster.png}\\[0.3em]
+  \scriptsize\textit{\color{gray}Demo 3 nút giao: bbox 8 màu · vận tốc km/h · đường tracking · cảnh báo ConflictNet crop 1.75x (video phát trong PowerPoint)}
+\end{frame}
+
+\begin{frame}{7 · Khó khăn gặp phải \& Cách xử lý}
+  \small
+  \begin{center}
+  \begin{tabular}{L{3.2cm}L{3.9cm}L{5.1cm}}
+    \toprule
+    \textbf{Khó khăn} & \textbf{Nguyên nhân} & \textbf{Cách xử lý} \\
+    \midrule
+    1. Detector gốc mù xe & Góc cao khác COCO (Recall 0.011) & Finetune FLUID 50 epoch $\rightarrow$ Recall \textbf{0.864} \\
+    2. W8A8 rớt hết recall & Chung scale; bước nhảy $\sim$2.5 px & Tách 2 output + \textbf{W8A16} (Recall 0.804, 3.2 MB) \\
+    3. Nhãn xoay \& nhiễu GT & Bbox (w,h,r); 61/147 nhãn cụt FIDRT & Đổi bbox ngang; lọc test sạch; nút Show GT \\
+    4. Luật TTC báo giả nhiều & Hàng chờ đèn đỏ \& xe song song & \textbf{ConflictNet} 4D tĩnh $\rightarrow$ Precision $\approx$5x \\
+    5. Nạp model chậm mỗi frame & Khởi chạy tiến trình riêng mỗi frame & C-Worker mở model 1 lần trên NPU \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+\end{frame}
+
+\begin{frame}{7 (tiếp) · Hướng làm tiếp \& Đóng góp chính}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{\color{Navy}\large 4 hướng làm tiếp}
+      \vspace{0.35em}
+      \small
+      \begin{itemize}
+        \item Hoàn tất benchmark toàn tuyến 14 video trên QDC \& F1 bản lượng tử
+        \item Thử input \texttt{960 px} cho lớp hiếm; giữ head float nếu W8A8
+        \item Nâng tracker lên Kalman / ByteTrack giảm ID switch
+        \item Mở rộng ConflictNet với dữ liệu \texttt{UIT-ADrone}, \texttt{inD}, \texttt{CitySim}
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \colorbox{GreenOK!10}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{
+        \textbf{\color{GreenOK!70!black}\large Kết quả cốt lõi}\\[0.35em]
+        \small
+        $\bullet$ Đã chạy NPU (QAIRT 2.49) trên VENTUNO Q qua QDC\\
+        $\bullet$ YOLO26n W8A16: Recall 0.804 · 3.2 MB · 2.95 ms NPU\\
+        $\bullet$ ConflictNet W8A16: F1 $\approx$2.8x TTC+DGT · 0.091 ms NPU\\
+        $\bullet$ Streaming PC$\leftrightarrow$Board + Traffic Engineering UI
+      }}
+    \end{column}
+  \end{columns}
+  \vspace{0.8em}
+  \centering
+  \colorbox{Navy}{\parbox{0.96\textwidth}{\centering\bfseries\color{white} Cảm ơn thầy cô và các bạn! \quad---\quad Q\&A \quad|\quad github.com/tothanhdat2006/TrafficIntersect-EdgeAI}}
+\end{frame}
+
+\end{document}

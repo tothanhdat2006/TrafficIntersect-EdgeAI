@@ -2,22 +2,49 @@
 
 **Hệ thống cảnh báo sớm xung đột giao thông tại nút giao đô thị trên thiết bị biên Arduino VENTUNO Q (Qualcomm NPU)**
 
+**Ngôn ngữ:** **Tiếng Việt** | [English](README.en.md) | [简体中文](README.zh.md)
+
 ![Platform](https://img.shields.io/badge/Platform-Arduino_VENTUNO_Q_(Qualcomm_NPU)-00979D?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?style=flat-square)
 ![Detector](https://img.shields.io/badge/Detector-YOLO26n_(W8A16)-FF6F00?style=flat-square)
-![Conflict Model](https://img.shields.io/badge/Conflict-ConflictNet_v2-6A1B9A?style=flat-square)
+![Conflict Model](https://img.shields.io/badge/Conflict-ConflictNet-6A1B9A?style=flat-square)
+![Level](https://img.shields.io/badge/Capstone-M%E1%BB%A9c_3_%C2%B7_Model_Ri%C3%AAng-0F766E?style=flat-square)
 ![Dataset](https://img.shields.io/badge/Dataset-FLUID-2E7D32?style=flat-square)
+![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)
 
 ---
 
-## Tổng quan
+## Mục lục
 
-Các giải pháp đếm phương tiện hay đo khoảng cách điểm ảnh 2D đơn thuần thường phát sinh nhiều cảnh báo giả khi xe dừng chờ đèn đỏ hoặc di chuyển song song khác làn. **TrafficIntersect-EdgeAI** giải quyết bài toán này bằng cách kết hợp nhận diện 8 loại phương tiện từ góc camera trên cao, chiếu quỹ đạo xuống mặt phẳng đường thực tế (đơn vị mét) qua ma trận homography, và dự đoán nguy cơ va chạm theo chuỗi thời gian bằng mạng học sâu **ConflictNet v2** ngay trên thiết bị biên.
+- [Tổng quan & Mức độ thực hiện](#tổng-quan--mức-độ-thực-hiện)
+- [Slide thuyết trình & Video demo](#slide-thuyết-trình--video-demo)
+- [Kiến trúc hệ thống](#kiến-trúc-hệ-thống)
+- [Bắt đầu nhanh](#bắt-đầu-nhanh)
+  - [1. Chạy thử trên PC (ONNX CPU)](#1-chạy-thử-trên-pc-onnx-cpu)
+  - [2. Triển khai lên Arduino VENTUNO Q (NPU)](#2-triển-khai-lên-arduino-ventuno-q-npu)
+  - [3. Triển khai qua Qualcomm Device Cloud](#3-triển-khai-qua-qualcomm-device-cloud)
+  - [4. Đánh giá nhanh qua dòng lệnh (CLI)](#4-đánh-giá-nhanh-qua-dòng-lệnh-cli)
+- [Kết quả thực nghiệm](#kết-quả-thực-nghiệm)
+- [Nguồn tham khảo & Phần nhóm tự viết](#nguồn-tham-khảo--phần-nhóm-tự-viết)
+- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+- [License](#license)
+- [Citation](#citation)
 
 ---
 
-## Demo & Giao diện giám sát
+## Tổng quan & Mức độ thực hiện
 
+- **Mức độ đã chọn:** **Mức 3 · Bài toán riêng, model riêng** (tự tinh chỉnh `YOLO26n` cho góc nhìn trên cao 8 lớp, tự thiết kế và huấn luyện mạng `ConflictNet` dự đoán xung đột theo chuỗi thời gian, tự xây dựng pipeline, C-QNN NPU worker và giao diện giám sát).
+- **Bài toán:** Các giải pháp đếm phương tiện hay đo khoảng cách điểm ảnh 2D đơn thuần thường phát sinh nhiều cảnh báo giả khi xe dừng chờ đèn đỏ hoặc di chuyển song song khác làn. **TrafficIntersect-EdgeAI** giải quyết bài toán này bằng cách kết hợp nhận diện 8 loại phương tiện từ góc camera trên cao, chiếu quỹ đạo xuống mặt phẳng đường thực tế (đơn vị mét) qua ma trận homography, và dự đoán nguy cơ va chạm theo chuỗi thời gian bằng mạng học sâu **ConflictNet** ngay trên thiết bị biên.
+
+![Demo giao diện giám sát TrafficIntersect-EdgeAI](demo/demo_preview.gif)
+
+---
+
+## Slide thuyết trình & Video demo
+
+- **Slide thuyết trình (11 slide):** [slides/TrafficIntersect_EdgeAI.pptx](slides/TrafficIntersect_EdgeAI.pptx) | [slides/slides.pdf](slides/slides.pdf) | Kịch bản & Q&A: [slides/talk_script.md](slides/talk_script.md)
+- **Video demo cục bộ (2 phút 45 giây, 3 nút giao):** [demo/demo_3intersections.mp4](demo/demo_3intersections.mp4)
 - **Video demo gộp 3 nút giao liên tục (chọn trực tiếp FIDRT → FI → TI, xung đột khớp GT):** https://drive.google.com/open?id=1PSFzy_sTv3VH36E2ZbUwRTODNX6zd-5m
 - **Clip 45s FIDRT (`20250120_video`, xung đột khớp GT `score=0.71` & `0.63`):** https://drive.google.com/open?id=1cQeGA2O2fsJGA3f1_kMJOWxlHblDSgDI
 - **Clip 45s FI (`20250121_video-2`, xung đột khớp GT `score=0.68`):** https://drive.google.com/open?id=1LsbyGpx8L6FJ9YOvpfe4IS24dCR04DCu
@@ -31,7 +58,7 @@ Giao diện web (`FastAPI` + `WebSocket`) cho phép quan sát, kiểm chứng v�
 
 - **Luồng xử lý trực tiếp:** Chọn video có sẵn trong `data/`, tải lên tệp MP4 bất kỳ từ máy cá nhân hoặc sử dụng trực tiếp camera trình duyệt để quan sát bounding box, vector hướng di chuyển và điểm giao cắt dự đoán.
 - **Cảnh báo kèm ảnh cắt `1.75x` (Realtime Conflict Alerts):** Khi phát hiện cặp phương tiện có nguy cơ va chạm, hệ thống tự động cắt vùng `1.75x` quanh cặp xe để giữ nguyên bối cảnh xung quanh, gộp các cảnh báo trùng cặp và đẩy sự kiện mới nhất lên đầu danh sách.
-- **Công cụ kiểm tra trực quan:** Bật/tắt vùng xung đột màu đỏ (`🟥 Zone: ON/OFF`), tạm dừng khung hình để đối chiếu với nhãn thực tế (`👁 Show GT`), chuyển đổi tức thì giữa luật hình học (**TTC + DGT**) và **ConflictNet v2**, đồng thời theo dõi chi tiết độ trễ từng bước qua thanh **Pipeline Latency**.
+- **Công cụ kiểm tra trực quan:** Bật/tắt vùng xung đột màu đỏ (`🟥 Zone: ON/OFF`), tạm dừng khung hình để đối chiếu với nhãn thực tế (`👁 Show GT`), chuyển đổi tức thì giữa luật hình học (**TTC + DGT**) và **ConflictNet**, đồng thời theo dõi chi tiết độ trễ từng bước qua thanh **Pipeline Latency**.
 
 ---
 
@@ -42,16 +69,16 @@ flowchart LR
     A["Khung hình 4K<br/>(Resize 384×640)"] --> B["1. YOLO26n W8A16<br/>(NPU / c_worker)"]
     B --> C["2. NMS & Homography H<br/>(CPU → Tọa độ mét)"]
     C --> D["3. GreedyTracker<br/>(CPU → Quỹ đạo & Vận tốc)"]
-    D --> E["4. ConflictNet v2 / TTC+DGT<br/>(NPU / CPU)"]
+    D --> E["4. ConflictNet / TTC+DGT<br/>(NPU / CPU)"]
     E --> F["WebSocket UI &<br/>Realtime Alerts"]
 ```
 
 Quy trình xử lý khép kín gồm 4 giai đoạn:
 
 1. **Nhận diện phương tiện (NPU):** Khung hình 4K được co gọn về kích thước `384×640` và đưa qua **YOLO26n** (đã finetune trên bộ dữ liệu FLUID với 8 lớp: `car`, `moped`, `bus`, `trailer`, `truck`, `pedestrian`, `tricycle`, `van`; bản lượng tử hóa **W8A16** dung lượng `3.2 MB`). Trên board VENTUNO Q, `c_worker/npu_worker.c` giữ model nằm thường trực trên NPU để triệt tiêu độ trễ nạp lại ở mỗi frame.
-2. **Quy đổi sang tọa độ thực (CPU):** Sau bước lọc NMS, tâm đáy của mỗi bounding box được chiếu từ không gian ảnh 2D xuống mặt phẳng đường thực tế (đơn vị mét) thông qua ma trận homography ($H$).
+2. **Quy đổi sang tọa độ thực (CPU):** Sau bước lọc NMS, tâm của mỗi bounding box được chiếu từ không gian ảnh 2D xuống mặt phẳng đường thực tế (đơn vị mét) thông qua ma trận homography ($H$).
 3. **Theo dõi quỹ đạo (CPU):** `GreedyTracker` liên kết các đối tượng qua từng khung hình liên tiếp để dựng quỹ đạo chuyển động và ước lượng vector vận tốc của từng phương tiện.
-4. **Dự đoán xung đột (NPU / CPU):** Người dùng có thể chuyển đổi trực tiếp trên giao diện giữa bộ luật hình học (**TTC + DGT**) và mạng học sâu **ConflictNet v2** (kiến trúc 1D-CNN đánh giá trực tiếp chuỗi quỹ đạo của từng cặp xe).
+4. **Dự đoán xung đột (NPU / CPU):** Người dùng có thể chuyển đổi trực tiếp trên giao diện giữa bộ luật hình học (**TTC + DGT**) và mạng học sâu **ConflictNet** (kiến trúc 4D `Conv2d` + `Linear` tĩnh `(32, 12, 1, 5)`, `4.833` tham số, đánh giá trực tiếp chuỗi quỹ đạo của từng cặp xe).
 
 ---
 
@@ -119,7 +146,7 @@ cd c_worker && make && cd ..
 python3 web/server.py --backend npu --port 8000
 ```
 
-### 4. Triển khai qua Qualcomm Device Cloud
+### 3. Triển khai qua Qualcomm Device Cloud
 
 Sau khi tạo phiên Interactive shell + SSH và chép `dist/ventunoq_bundle.zip` lên
 thiết bị, giải nén rồi chạy:
@@ -146,7 +173,7 @@ video hoặc một đoạn demo trước.
 Hướng dẫn image Ubuntu/QAIRT 2.49 đã chạy thật trên VENTUNO Q:
 [docs/qdc-ventunoq.md](docs/qdc-ventunoq.md).
 
-### 3. Đánh giá nhanh qua dòng lệnh (CLI)
+### 4. Đánh giá nhanh qua dòng lệnh (CLI)
 
 ```bash
 uv run python scripts/run_ventunoq.py --backend onnx \
@@ -244,7 +271,7 @@ Kết quả lượng tử hóa và đo đạc trên NPU của VENTUNO Q (Qualcom
 
 Đánh giá trên `1.200` frame của video `20250120`: cấu hình mặc định (`2.5 m / 30 frames / 5`) duy trì ổn định 1 ID cho **`144 / 198`** đối tượng (**`72.7%`**), tiệm cận mức tốt nhất khi dò lưới tham số (`145 / 198` tại ngưỡng `3.5 m`).
 
-### 3. Phát hiện xung đột: Luật cứng vs. `ConflictNet v2`
+### 3. Phát hiện xung đột: Luật cứng vs. `ConflictNet`
 
 Đánh giá trên 3 video test thuộc cả 3 nút giao (`FI_20250530_video-1`, `FI_20250530_video-2`, `TI_20250529_video-3`):
 
@@ -252,11 +279,20 @@ Kết quả lượng tử hóa và đo đạc trên NPU của VENTUNO Q (Qualcom
 | :--- | :--- | :---: | :---: | :---: |
 | Tổng hợp 3 nút giao | Luật cứng (`TTC only`) | `0.0508` | `0.2215` | `0.0826` |
 | Tổng hợp 3 nút giao | Luật cứng (`TTC + DGT`) | `0.0515` | **`0.2468`** | `0.0852` |
-| Tổng hợp 3 nút giao | **ConflictNet v2 (`th=0.5`)** | **`0.2545`** | `0.2247` | **`0.2387`** |
+| Tổng hợp 3 nút giao | **ConflictNet (`th=0.5`)** | **`0.2545`** | `0.2247` | **`0.2387`** |
 
-Nhờ học trực tiếp từ chuỗi quỹ đạo thay vì chỉ dựa vào ngưỡng hình học, **ConflictNet v2** giảm mạnh cảnh báo giả (tăng Precision **~5x** và F1 **~2.8x** so với `TTC + DGT`), với độ trễ suy luận chỉ **`0.091 ms`** cho 32 cặp xe trên NPU (Qualcomm AI Hub job `jgz61mzk5`).
+Nhờ học trực tiếp từ chuỗi quỹ đạo thay vì chỉ dựa vào ngưỡng hình học, **ConflictNet** giảm mạnh cảnh báo giả (tăng Precision **~5x** và F1 **~2.8x** so với `TTC + DGT`), với độ trễ suy luận chỉ **`0.091 ms`** cho 32 cặp xe trên NPU (Qualcomm AI Hub job `jgz61mzk5`).
 
-### 4. Tốc độ xử lý toàn pipeline
+### 4. Tổng hợp mã Job Qualcomm AI Hub (`Arduino VENTUNO Q`, `qnn_dlc`)
+
+- **YOLO26n (FLUID 8 lớp — lưu tại [`models/yolo26n_fluid/aihub_jobs.json`](models/yolo26n_fluid/aihub_jobs.json)):**
+  - Float: Compile `jgdj1ojkg` | Profile `j5qjq3kmg` | Inference check `jpvjkvomp`
+  - **W8A16 (bản chọn):** Quantize `jp8lyz98g` | Compile `jgkjx3nop` | Profile `jgoj630d5` | Inference check `jpejmk105`
+  - W8A8 (đối chứng, loại): Quantize `jgoj63j45` | Compile `j5wj6qjjg` | Profile `j5mjx3rq5` | Inference check `jprz3eke5`
+- **ConflictNet (lưu tại [`models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log`](models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log)):**
+  - **W8A16:** Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
+
+### 5. Tốc độ xử lý toàn pipeline
 
 | Giai đoạn | ONNX CPU (PC) | NPU VENTUNO Q (AI Hub) |
 | :--- | :---: | :---: |
@@ -266,19 +302,39 @@ Nhờ học trực tiếp từ chuỗi quỹ đạo thay vì chỉ dựa vào ng
 | ConflictNet (32 cặp) | `80.23 ms` | **`0.091 ms`** |
 | **Tổng / Tốc độ** | `294.25 ms` (**`3.40 FPS`**) | **Đáp ứng mức `10 FPS` của camera** |
 
+*(Lưu ý: Mọi file trọng số đi kèm đều `< 10 MB`; bộ video thô FLUID 13,7–18 GB không đóng gói kèm kho mã nguồn mà tải bằng `scripts/download_fluid_web.py` hoặc từ [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset).)*
+
+---
+
+## Nguồn tham khảo & Phần nhóm tự viết
+
+- **Thành phần nền tảng / mã nguồn mở sử dụng lại:**
+  - Kiến trúc gốc `YOLO26n` của Ultralytics làm backbone để finetune; thư viện `qai-hub` CLI/SDK để lượng tử hóa, biên dịch và đo trên Qualcomm AI Hub.
+  - Bộ thư viện & header Qualcomm QNN runtime (`libQnnHtp.so`, `/usr/include/QNN`) trên thiết bị VENTUNO Q.
+  - Bộ dữ liệu giao thông đô thị **FLUID** (`FI`, `FIDRT`, `TI`) gồm video, nhãn quỹ đạo, ma trận homography gốc và ảnh bản đồ drone tham chiếu.
+- **Phần nhóm tự thiết kế và viết hoàn toàn:**
+  - Chuẩn bị dữ liệu, finetune `YOLO26n` 8 lớp và chỉnh sửa đồ thị ONNX tách đầu ra tĩnh `(1,4,5040)` / `(1,8,5040)` (`scripts/finetune_yolo.py`, `scripts/aihub_deploy.py`).
+  - Tự thiết kế, trích xuất 12 đặc trưng bất biến tịnh tiến/quay và huấn luyện mô hình **`ConflictNet`** (4D `Conv2d` + `Linear`, `4.833` tham số, tensor tĩnh `(32,12,1,5)`) kèm đối chứng `TTC` & `TTC+DGT` (`src/core/conflict_net.py`, `notebooks/05_train_conflict_net.ipynb`).
+  - Toàn bộ pipeline suy luận `src/core/` (`pipeline.py`, `tracker.py`, `conflict.py`, `schema.py`) và lớp hiển thị/đo độ trễ (`overlay_renderer.py`, `latency_profiler.py`).
+  - Worker C-QNN chạy thường trực trên NPU qua pipe nhị phân (`c_worker/npu_worker.c`, `c_worker/qnn.h`, `c_worker/Makefile`) và script triển khai QDC (`scripts/qdc_setup.sh`, `scripts/package_for_ventunoq.py`).
+  - Hệ thống Web UI giám sát trực tiếp `FastAPI + WebSocket`, Traffic Engineering 6 tab, cảnh báo vùng xung đột `1.75x`, và công cụ streaming/replay (`web/`, `scripts/stream_video.py`, `scripts/replay_results.py`).
+  - Bộ slide thuyết trình 11 trang (`slides/`, `scripts/generate_slides.py`).
+
 ---
 
 ## Cấu trúc thư mục
 
 ```text
 TrafficIntersect-EdgeAI/
-├── c_worker/                 # Worker C-QNN giữ model thường trực trên NPU (npu_worker.c, Makefile)
+├── c_worker/                 # Worker C-QNN giữ model thường trực trên NPU (npu_worker.c, qnn.h, Makefile)
 ├── configs/                  # Cấu hình đường dẫn model, tham số và thiết bị (default.yaml)
 ├── data/                     # Video mẫu, ma trận homography (calibrations.json), nhãn GT và uploads
-├── docs/                     # Báo cáo kỹ thuật (detector_finetune.md, ct2_observations.md, SLIDE_CONTENT.md)
-├── models/                   # Trọng số YOLO26n và ConflictNet (.pt, .onnx, .dlc)
+├── demo/                     # Video demo hợp nhất 3 nút giao (demo_3intersections.mp4) & GIF (demo_preview.gif)
+├── docs/                     # Báo cáo kỹ thuật (detector_finetune.md, ct2_observations.md, qdc-ventunoq.md)
+├── models/                   # Trọng số YOLO26n và ConflictNet (.pt, .onnx, .dlc) + aihub_jobs.json
 ├── notebooks/                # Notebook biên dịch AI Hub, huấn luyện, xuất segment và đánh giá (Kaggle/Colab)
-├── scripts/                  # Script train, quantize AI Hub, smoke test, benchmark CLI và đóng gói VENTUNO Q
+├── scripts/                  # Script train, quantize AI Hub, benchmark CLI và đóng gói VENTUNO Q / nộp bài
+├── slides/                   # Slide thuyết trình (.pptx, .pdf, .tex) và kịch bản + Q&A (talk_script.md)
 ├── src/                      # Mã nguồn hệ thống:
 │   ├── core/                 #   pipeline.py, tracker.py, conflict.py, conflict_net.py, schema.py
 │   ├── config_loader.py      #   Đọc và chuẩn hóa cấu hình YAML
@@ -287,7 +343,56 @@ TrafficIntersect-EdgeAI/
 │   ├── latency_profiler.py   #   Đo độ trễ từng giai đoạn pipeline
 │   └── evaluation_report.py  #   Tổng hợp báo cáo đánh giá
 ├── web/                      # Web server FastAPI + WebSocket (server.py) và giao diện (index.html)
+├── LICENSE                   # Giấy phép mã nguồn mở Apache License 2.0
 ├── pyproject.toml            # Khai báo phụ thuộc và cấu hình dự án cho uv
 ├── requirements.txt          # Danh sách thư viện tương thích pip
-└── README.md
+├── README.md                 # Tài liệu tiếng Việt
+├── README.en.md              # Tài liệu tiếng Anh
+└── README.zh.md              # Tài liệu tiếng Trung Giản thể
+```
+
+---
+
+## License
+
+Mã nguồn của dự án **TrafficIntersect-EdgeAI** được phát hành theo giấy phép **Apache License 2.0** — xem chi tiết tại tệp [LICENSE](LICENSE). Bộ dữ liệu **FLUID** và các công cụ bên thứ ba (`Ultralytics YOLO`, `Qualcomm AI Hub / QNN SDK`) tuân theo điều khoản cấp phép và trích dẫn riêng của từng tác giả/nhà cung cấp.
+
+---
+
+## Citation
+
+Dự án sử dụng bộ dữ liệu **FLUID** (*A Fine-Grained Lightweight Urban Signalized-Intersection Dataset of Dense Conflict Trajectories*). Nếu bạn sử dụng bộ dữ liệu hoặc tham khảo tài liệu liên quan, vui lòng trích dẫn:
+
+```bibtex
+@article{Chen2026,
+  author = {Chen, Yiyang and Wu, Zhigang and Zheng, Guohong and Wu, Xuesong and Xu, Liwen and Tang, Haoyuan and He, Zhaocheng and Zeng, Haipeng},
+  title = {A Fine-Grained Lightweight Urban Signalized-Intersection Dataset of Dense Conflict Trajectories},
+  journal = {Scientific Data},
+  year = {2026},
+  volume = {},
+  number = {},
+  pages = {},
+  doi = {10.1038/s41597-026-07110-9},
+  url = {https://doi.org/10.1038/s41597-026-07110-9},
+  issn = {2052-4463},
+  note = {Accepted: 2026-03-19}
+}
+
+@article{Chen2025,
+author = "Yiyang Chen and Zhigang Wu and Guohong Zheng and Xuesong Wu and Liwen Xu and Haoyuan Tang and Zhaocheng He and Haipeng Zeng",
+title = "{FLUID: A Fine-Grained Lightweight Urban Signalized-Intersection Dataset of Dense Conflict Trajectories}",
+year = "2025",
+month = "8",
+url = "https://figshare.com/articles/dataset/FLUID_A_Fine-Grained_Lightweight_Urban_Signalized-Intersection_Dataset_of_Dense_Conflict_Trajectories/29974954",
+doi = {10.6084/m9.figshare.29974954.v1}
+}
+
+@article{chen2025fluid,
+  title = {FLUID: A Fine-Grained Lightweight Urban Signalized-Intersection Dataset of Dense Conflict Trajectories},
+  author = {Chen, Yiyang and Wu, Zhigang and Zheng, Guohong and Wu, Xuesong and Xu, Liwen and Tang, Haoyuan and He, Zhaocheng and Zeng, Haipeng},
+  journal = {arXiv preprint arXiv:2509.00497},
+  year = {2025},
+  note = {Guangdong Provincial Key Laboratory of Intelligent Transportation Systems, Sun Yat-sen University},
+  url = {https://arxiv.org/abs/2509.00497}
+}
 ```
