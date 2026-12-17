@@ -17,7 +17,7 @@
 ## 目录
 
 - [概述与实施等级](#概述与实施等级)
-- [演示幻灯片与视频展示](#演示幻灯片与视频展示)
+- [演示视频与监控界面](#演示视频与监控界面)
 - [系统架构](#系统架构)
 - [快速开始](#快速开始)
   - [1. 在 PC 上试运行 (ONNX CPU)](#1-在-pc-上试运行-onnx-cpu)
@@ -41,10 +41,8 @@
 
 ---
 
-## 演示幻灯片与视频展示
+## 演示视频与监控界面
 
-- **答辩幻灯片 (11 页):** [slides/TrafficIntersect_EdgeAI.pptx](slides/TrafficIntersect_EdgeAI.pptx) | [slides/slides.pdf](slides/slides.pdf) | 演讲稿与 Q&A: [slides/talk_script.md](slides/talk_script.md)
-- **本地完整演示视频 (2 分 45 秒，涵盖 3 个路口):** [demo/demo_3intersections.mp4](demo/demo_3intersections.mp4)
 - **3 路口连续合并演示视频 (FIDRT → FI → TI，冲突与真值匹配):** https://drive.google.com/open?id=1PSFzy_sTv3VH36E2ZbUwRTODNX6zd-5m
 - **45 秒片段 — FIDRT (`20250120_video`, 真值匹配冲突 `score=0.71` & `0.63`):** https://drive.google.com/open?id=1cQeGA2O2fsJGA3f1_kMJOWxlHblDSgDI
 - **45 秒片段 — FI (`20250121_video-2`, 真值匹配冲突 `score=0.68`):** https://drive.google.com/open?id=1LsbyGpx8L6FJ9YOvpfe4IS24dCR04DCu
@@ -102,9 +100,9 @@ uv run python web/server.py --backend onnx --port 8000
 如需在本地准备全部 14 段 FLUID 视频，请将轨迹与冲突 CSV 放入 `data/fluid/sites/{FI,FIDRT,TI}/derived_data/`，随后运行：
 
 ```bash
-uv run python scripts/prepare_fluid_web.py
-uv run python scripts/download_fluid_web.py
-uv run python scripts/prepare_traffic_analysis.py
+uv run python scripts/data/prepare_fluid_web.py
+uv run python scripts/data/download_fluid_web.py
+uv run python scripts/data/prepare_traffic_analysis.py
 ```
 
 第一条命令依据数据集坐标计算各视频单应性标定矩阵并准备冲突真值；第二条命令从 Figshare 下载 FI 与 TI 视频包（约 13.7 GB），支持校验与断点续传；第三条命令生成仪表盘所需的冲突、转向流向与信号灯检索索引。3 段 FIDRT 视频需置于 `data/fluid/video/` 或 `data/fluid/video/FIDRT/`。需注意，标定结果对齐 FLUID 坐标而非外部测绘，界面地图为 FLUID 无人机底图而非在线卫星图。
@@ -116,7 +114,7 @@ uv run python scripts/prepare_traffic_analysis.py
 将运行代码与编译权重打包为 `dist/ventunoq_bundle.zip`：
 
 ```bash
-uv run python scripts/package_for_ventunoq.py
+uv run python scripts/deploy/package_for_ventunoq.py
 ```
 
 将压缩包上传至 VENTUNO Q 开发板并解压，编译 C-QNN 常驻 Worker 后启动服务：
@@ -138,19 +136,19 @@ unzip -o ventunoq_bundle.zip -d trafficintersect
 cd trafficintersect
 python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements.txt
-chmod +x scripts/qdc_setup.sh
-./scripts/qdc_setup.sh
-timeout 90s .venv/bin/python scripts/qdc_probe.py --backend npu
+chmod +x scripts/deploy/qdc_setup.sh
+./scripts/deploy/qdc_setup.sh
+timeout 90s .venv/bin/python scripts/deploy/qdc_probe.py --backend npu
 .venv/bin/python web/server.py --backend npu --host 127.0.0.1 --port 8000 --results-dir outputs/qdc-runs
 ```
 
-`qdc_setup.sh` 会自动定位 QNN SDK 并编译 NPU Worker（若头文件位于自定义路径，请提前设置 `QNN_INC`）。通过 QDC Connect 页面提供的端口转发访问 Web 服务。公共数据存储桶为 [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset)，建议先下载单个片段测试 NPU，无需将全部 18 GB 拷入会话。在 Ubuntu 24.04 ARM64 / QAIRT 2.49 镜像上的实测步骤请参阅 [docs/qdc-ventunoq.md](docs/qdc-ventunoq.md)。
+`scripts/deploy/qdc_setup.sh` 会自动定位 QNN SDK 并编译 NPU Worker（已在 Ubuntu 24.04 ARM64 / QCS8275 / QAIRT 2.49 上实测通过；若头文件位于自定义路径，请提前设置 `QNN_INC`）。通过 QDC Connect 页面提供的端口转发访问 Web 服务。公共数据存储桶为 [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset)，建议先下载单个片段测试 NPU，无需将全部 18 GB 拷入会话。
 
 ### 4. 命令行快速评估 (CLI)
 
 ```bash
-uv run python scripts/run_ventunoq.py --backend onnx \
-  --model models/yolo26n_fluid/best.onnx --source data/fluid/video/20250120_video.mp4
+uv run python scripts/cli/run_ventunoq.py --backend onnx \
+  --model models/yolo26n/best.onnx --source data/fluid/video/20250120_video.mp4
 ```
 
 CLI 将每帧结果保存至 `--output-dir` 下的 `frames_*.jsonl`（Web 服务开启 `--results-dir` 时格式一致），记录来源、帧号、时间戳、图像尺寸、后端类型、各阶段耗时、NMS 后检测框、跟踪 ID 与冲突告警。
@@ -158,22 +156,22 @@ CLI 将每帧结果保存至 `--output-dir` 下的 `frames_*.jsonl`（Web 服务
 仅需测量耗时与检测框时可加上 `--no-render --max-frames 0`；若通过 SSH 传输轻量结果避免回传渲染图，可配合 `--stream-json`：
 
 ```bash
-python3 scripts/run_ventunoq.py --backend npu --source clip.mp4 \
-  --model models/yolo26n_fluid/yolo26n_fluid_w8a16.dlc \
+python3 scripts/cli/run_ventunoq.py --backend npu --source clip.mp4 \
+  --model models/yolo26n/yolo26n_fluid_w8a16.dlc \
   --no-render --stream-json --max-frames 0 > frames.jsonl
 ```
 
-在本地使用 `scripts/replay_results.py` 根据已保存 JSONL 离线合成可视化视频：
+在本地使用 `scripts/cli/replay_results.py` 根据已保存 JSONL 离线合成可视化视频：
 
 ```bash
-python3 scripts/replay_results.py --source clip.mp4 \
+python3 scripts/cli/replay_results.py --source clip.mp4 \
   --results frames.jsonl --output replay.mp4
 ```
 
-如需从本地直接将缩放后的模型尺寸张量通过 WebSocket 流式发送至 `/ws/infer`（详见 [docs/streaming.md](docs/streaming.md)）：
+如需从本地直接将缩放后的模型尺寸张量通过 WebSocket 流式发送至 `/ws/infer`：
 
 ```bash
-uv run python scripts/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
+uv run python scripts/cli/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
   --source data/fluid/video/20250120_video.mp4 \
   --calib-json data/calibrations.json --require-npu
 ```
@@ -230,12 +228,12 @@ COCO 预训练模型在航拍高空视角下几乎无法检出小目标。经 FL
 
 ### 4. Qualcomm AI Hub 任务编号汇总 (`Arduino VENTUNO Q`, `qnn_dlc`)
 
-- **YOLO26n（FLUID 8 类 — 记录于 [`models/yolo26n_fluid/aihub_jobs.json`](models/yolo26n_fluid/aihub_jobs.json)）：**
+- **YOLO26n（FLUID 8 类 — 记录于 [`models/yolo26n/aihub_jobs.json`](models/yolo26n/aihub_jobs.json)）：**
   - Float: Compile `jgdj1ojkg` | Profile `j5qjq3kmg` | Inference check `jpvjkvomp`
   - **W8A16（选用）：** Quantize `jp8lyz98g` | Compile `jgkjx3nop` | Profile `jgoj630d5` | Inference check `jpejmk105`
   - W8A8（对比实验，淘汰）：Quantize `jgoj63j45` | Compile `j5wj6qjjg` | Profile `j5mjx3rq5` | Inference check `jprz3eke5`
-- **ConflictNet（记录于 [`models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log`](models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log)）：**
-  - **W8A16:** Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
+- **ConflictNet (W8A16):**
+  - Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
 
 ### 5. 全流水线处理速度对比
 
@@ -247,7 +245,7 @@ COCO 预训练模型在航拍高空视角下几乎无法检出小目标。经 FL
 | ConflictNet (32 组车对) | `80.23 ms` | **`0.091 ms`** |
 | **总耗时 / 帧率** | `294.25 ms` (**`3.40 FPS`**) | **满足摄像头 `10 FPS` 实时要求** |
 
-*（说明：随仓库打包的所有权重文件均 `< 10 MB`；原始 13.7–18 GB FLUID 视频不随仓库存放，请通过 `scripts/download_fluid_web.py` 或 [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset) 获取。）*
+*（说明：随仓库打包的所有权重文件均 `< 10 MB`；原始 13.7–18 GB FLUID 视频不随仓库存放，请通过 `scripts/data/download_fluid_web.py` 或 [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset) 获取。）*
 
 ---
 
@@ -258,12 +256,11 @@ COCO 预训练模型在航拍高空视角下几乎无法检出小目标。经 FL
   - VENTUNO Q 预装的 Qualcomm QNN 运行时库与头文件（`libQnnHtp.so`、`/usr/include/QNN`）。
   - **FLUID** 城市信号交叉口数据集（`FI`、`FIDRT`、`TI`）提供的原始视频、轨迹/冲突标注、基础单应性矩阵及无人机底图。
 - **团队完全自主设计与编写的部分：**
-  - 数据集处理、8 类 `YOLO26n` 微调训练及静态分离双输出 ONNX 导出流程（`scripts/finetune_yolo.py`、`scripts/aihub_deploy.py`）。
-  - 自主设计与训练 **`ConflictNet`**（12 维平移旋转不变特征、静态 `(32,12,1,5)` 4D `Conv2d` + `Linear` 网络共 `4,833` 参数）及 `TTC` / `TTC+DGT` 规则基线（`src/core/conflict_net.py`、`notebooks/05_train_conflict_net.ipynb`）。
-  - 完整推理框架 `src/core/`（`pipeline.py`、`tracker.py`、`conflict.py`、`schema.py`）与渲染/性能分析模块（`overlay_renderer.py`、`latency_profiler.py`）。
-  - 通过二进制管道保持 NPU 常驻推理的 C-QNN Worker（`c_worker/npu_worker.c`、`c_worker/qnn.h`、`c_worker/Makefile`）与 QDC 部署脚本。
-  - `FastAPI + WebSocket` 实时监控前端、6 标签 Traffic Engineering 界面、`1.75x` 冲突裁剪告警卡片及流式/回放工具链（`web/`、`scripts/stream_video.py`、`scripts/replay_results.py`）。
-  - 11 页答辩演示幻灯片及演讲与 Q&A 文档（`slides/`、`scripts/generate_slides.py`）。
+  - 数据集处理、8 类 `YOLO26n` 微调训练及静态分离双输出 ONNX 导出流程（`scripts/train/finetune_yolo.py`、`scripts/train/aihub_deploy.py`）。
+  - 自主设计与训练 **`ConflictNet`**（12 维平移旋转不变特征、静态 `(32,12,1,5)` 4D `Conv2d` + `Linear` 网络共 `4,833` 参数）及 `TTC` / `TTC+DGT` 规则基线（`src/core/conflict_net.py`）。
+  - 完整推理框架 `src/core/`（`pipeline.py`、`tracker.py`、`conflict.py`、`schema.py`）、运行时前/后处理模块（`src/detector_runtime.py`）与渲染/性能分析模块（`overlay_renderer.py`、`latency_profiler.py`）。
+  - 通过二进制管道保持 NPU 常驻推理的 C-QNN Worker（`c_worker/npu_worker.c`、`c_worker/qnn.h`、`c_worker/Makefile`）与 QDC 部署脚本（`scripts/deploy/qdc_setup.sh`、`scripts/deploy/package_for_ventunoq.py`）。
+  - `FastAPI + WebSocket` 实时监控前端、6 标签 Traffic Engineering 界面、`1.75x` 冲突裁剪告警卡片及流式/回放工具链（`web/`、`scripts/cli/stream_video.py`、`scripts/cli/replay_results.py`）。
 
 ---
 
@@ -274,20 +271,27 @@ TrafficIntersect-EdgeAI/
 ├── c_worker/                 # 常驻 NPU 的 C-QNN Worker (npu_worker.c, qnn.h, Makefile)
 ├── configs/                  # YAML 模型路径、设备与性能分析配置 (default.yaml)
 ├── data/                     # 示例视频、单应性矩阵 (calibrations.json)、GT 标注与上传目录
-├── demo/                     # 3 路口合并演示视频 (demo_3intersections.mp4) 与动图 (demo_preview.gif)
-├── docs/                     # 技术文档 (detector_finetune.md, ct2_observations.md, qdc-ventunoq.md)
-├── models/                   # YOLO26n 与 ConflictNet 权重 (.pt, .onnx, .dlc) + aihub_jobs.json
-├── notebooks/                # AI Hub 编译测试、训练、演示导出与评估 Notebook
-├── scripts/                  # 训练、AI Hub 量化、CLI 评测与 VENTUNO Q / 提交打包脚本
-├── slides/                   # 答辩幻灯片 (.pptx, .pdf, .tex) 与演讲脚本及 Q&A (talk_script.md)
+├── demo/                     # 监控界面演示动图 (demo_preview.gif)
+├── models/
+│   ├── yolo26n/              # YOLO26n 权重 (.pt, .onnx, .dlc) + aihub_jobs.json
+│   └── conflict_net/         # ConflictNet 权重 (.pt, .onnx, .dlc)
+├── scripts/
+│   ├── cli/                  # run_ventunoq.py, stream_video.py, run_fluid_batch.py, replay_results.py
+│   ├── data/                 # prepare_fluid_web.py, download_fluid_web.py, install_fluid_videos.py, prepare_traffic_analysis.py
+│   ├── deploy/               # package_for_ventunoq.py, qdc_setup.sh, qdc_probe.py
+│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py, kaggle_*_uit_adrone.py, gpu3_bbox_runner.py
 ├── src/                      # 核心代码模块：
 │   ├── core/                 #   pipeline.py, tracker.py, conflict.py, conflict_net.py, schema.py
+│   ├── detector_runtime.py   #   缩放、YOLO 解码、NMS、QNN CLI 与单应性标定加载
 │   ├── config_loader.py      #   YAML 配置解析器
 │   ├── frame_reader.py       #   视频与摄像头帧读取器
+│   ├── frame_results.py      #   逐帧 JSONL 结果写入器
+│   ├── hf_video.py           #   Hugging Face Bucket 视频读取器
+│   ├── stream_protocol.py    #   WebSocket 帧封装协议
 │   ├── overlay_renderer.py   #   检测框、轨迹线、红色冲突区域与 1.75x 裁剪绘制
 │   ├── latency_profiler.py   #   分阶段延迟统计工具
 │   └── evaluation_report.py  #   评估指标与报告生成器
-├── web/                      # FastAPI + WebSocket 服务端 (server.py) 与前端仪表盘
+├── web/                      # FastAPI + WebSocket 服务端 (server.py) 与 6 标签仪表盘前端
 ├── LICENSE                   # Apache License 2.0 开源协议
 ├── pyproject.toml            # uv 项目依赖配置
 ├── requirements.txt          # pip 兼容依赖列表

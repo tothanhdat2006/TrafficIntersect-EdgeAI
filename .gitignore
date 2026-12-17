@@ -6,10 +6,10 @@ __pycache__/
 .ipynb_checkpoints/
 
 # Runtime logs & large model/data artifacts
-logs/
-data/
-dist/
-outputs/
+/logs/
+/data/
+/dist/
+/outputs/
 ra1_work/
 models/*.dlc
 models/*.bin

@@ -17,7 +17,7 @@
 ## Mục lục
 
 - [Tổng quan & Mức độ thực hiện](#tổng-quan--mức-độ-thực-hiện)
-- [Slide thuyết trình & Video demo](#slide-thuyết-trình--video-demo)
+- [Demo & Giao diện giám sát](#demo--giao-diện-giám-sát)
 - [Kiến trúc hệ thống](#kiến-trúc-hệ-thống)
 - [Bắt đầu nhanh](#bắt-đầu-nhanh)
   - [1. Chạy thử trên PC (ONNX CPU)](#1-chạy-thử-trên-pc-onnx-cpu)
@@ -41,10 +41,8 @@
 
 ---
 
-## Slide thuyết trình & Video demo
+## Demo & Giao diện giám sát
 
-- **Slide thuyết trình (11 slide):** [slides/TrafficIntersect_EdgeAI.pptx](slides/TrafficIntersect_EdgeAI.pptx) | [slides/slides.pdf](slides/slides.pdf) | Kịch bản & Q&A: [slides/talk_script.md](slides/talk_script.md)
-- **Video demo cục bộ (2 phút 45 giây, 3 nút giao):** [demo/demo_3intersections.mp4](demo/demo_3intersections.mp4)
 - **Video demo gộp 3 nút giao liên tục (chọn trực tiếp FIDRT → FI → TI, xung đột khớp GT):** https://drive.google.com/open?id=1PSFzy_sTv3VH36E2ZbUwRTODNX6zd-5m
 - **Clip 45s FIDRT (`20250120_video`, xung đột khớp GT `score=0.71` & `0.63`):** https://drive.google.com/open?id=1cQeGA2O2fsJGA3f1_kMJOWxlHblDSgDI
 - **Clip 45s FI (`20250121_video-2`, xung đột khớp GT `score=0.68`):** https://drive.google.com/open?id=1LsbyGpx8L6FJ9YOvpfe4IS24dCR04DCu
@@ -103,9 +101,9 @@ Sau khi server khởi động, mở trình duyệt tại địa chỉ `http://lo
 `data/fluid/sites/{FI,FIDRT,TI}/derived_data/`, sau đó chạy:
 
 ```bash
-uv run python scripts/prepare_fluid_web.py
-uv run python scripts/download_fluid_web.py
-uv run python scripts/prepare_traffic_analysis.py
+uv run python scripts/data/prepare_fluid_web.py
+uv run python scripts/data/download_fluid_web.py
+uv run python scripts/data/prepare_traffic_analysis.py
 ```
 
 Lệnh thứ nhất tính ma trận hiệu chỉnh cho từng video từ tọa độ của dataset và
@@ -133,7 +131,7 @@ phù hợp với kích thước này. Cảnh báo trực tiếp chưa được k
 Đóng gói mã nguồn và trọng số thành tệp `dist/ventunoq_bundle.zip`:
 
 ```bash
-uv run python scripts/package_for_ventunoq.py
+uv run python scripts/deploy/package_for_ventunoq.py
 ```
 
 Chép tệp zip sang board VENTUNO Q, giải nén và thực hiện biên dịch + khởi chạy:
@@ -156,13 +154,13 @@ unzip -o ventunoq_bundle.zip -d trafficintersect
 cd trafficintersect
 python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements.txt
-chmod +x scripts/qdc_setup.sh
-./scripts/qdc_setup.sh
-timeout 90s .venv/bin/python scripts/qdc_probe.py --backend npu
+chmod +x scripts/deploy/qdc_setup.sh
+./scripts/deploy/qdc_setup.sh
+timeout 90s .venv/bin/python scripts/deploy/qdc_probe.py --backend npu
 .venv/bin/python web/server.py --backend npu --host 127.0.0.1 --port 8000 --results-dir outputs/qdc-runs
 ```
 
-`qdc_setup.sh` tự tìm QNN SDK và biên dịch worker giữ model trên NPU. Nếu QNN
+`scripts/deploy/qdc_setup.sh` tự tìm QNN SDK và biên dịch worker giữ model trên NPU (Ubuntu 24.04 ARM64, QCS8275, QAIRT 2.49). Nếu QNN
 SDK ở vị trí riêng, đặt `QNN_INC` là thư mục
 headers QNN trước khi chạy script. Web server cần được truy cập qua port
 forwarding do QDC hiển thị trong nút Connect. Bucket công khai của dữ liệu là
@@ -170,14 +168,11 @@ forwarding do QDC hiển thị trong nút Connect. Bucket công khai của dữ 
 không nên chép toàn bộ 18 GB vào phiên nếu chỉ cần kiểm tra NPU, hãy lấy một
 video hoặc một đoạn demo trước.
 
-Hướng dẫn image Ubuntu/QAIRT 2.49 đã chạy thật trên VENTUNO Q:
-[docs/qdc-ventunoq.md](docs/qdc-ventunoq.md).
-
 ### 4. Đánh giá nhanh qua dòng lệnh (CLI)
 
 ```bash
-uv run python scripts/run_ventunoq.py --backend onnx \
-  --model models/yolo26n_fluid/best.onnx --source data/fluid/video/20250120_video.mp4
+uv run python scripts/cli/run_ventunoq.py --backend onnx \
+  --model models/yolo26n/best.onnx --source data/fluid/video/20250120_video.mp4
 ```
 
 CLI lưu `frames_*.jsonl` trong `--output-dir`. Web lưu cùng định dạng khi bật
@@ -197,28 +192,28 @@ của lượt xử lý, gồm đọc video và ghi log.
 `--stream-json` (tùy chọn này đi cùng `--no-render`):
 
 ```bash
-python3 scripts/run_ventunoq.py --backend npu --source clip.mp4 \
-  --model models/yolo26n_fluid/yolo26n_fluid_w8a16.dlc \
+python3 scripts/cli/run_ventunoq.py --backend npu --source clip.mp4 \
+  --model models/yolo26n/yolo26n_fluid_w8a16.dlc \
   --no-render --stream-json --max-frames 0 > frames.jsonl
 ```
 
 Mỗi dòng có `frame_id`, `timestamp_ms`, bbox sau NMS, `track_id`, xung đột
 và latency từng bước. Có thể dựng lại video trên máy hiện tại mà không chạy
-model bằng `scripts/replay_results.py`:
+model bằng `scripts/cli/replay_results.py`:
 
 ```bash
-python3 scripts/replay_results.py --source clip.mp4 \
+python3 scripts/cli/replay_results.py --source clip.mp4 \
   --results frames.jsonl --output replay.mp4
 ```
 
 Để gửi tensor model-size trực tiếp từ máy hiện tại sang server qua WebSocket,
-chạy `scripts/stream_video.py` tới `/ws/infer`. Server trả JSON từng frame và
+chạy `scripts/cli/stream_video.py` tới `/ws/infer`. Server trả JSON từng frame và
 client lưu JSONL; frame được letterbox trên máy hiện tại, không truyền ảnh 4K
 hoặc ảnh overlay. Mặc định truyền không mất dữ liệu; `--encoding jpeg` giảm
-băng thông và có thể thay đổi dự đoán. Xem [hướng dẫn streaming và mô phỏng](docs/streaming.md).
+băng thông và có thể thay đổi dự đoán.
 
 ```bash
-uv run python scripts/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
+uv run python scripts/cli/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
   --source data/fluid/video/20250120_video.mp4 \
   --calib-json data/calibrations.json --require-npu
 ```
@@ -285,12 +280,12 @@ Nhờ học trực tiếp từ chuỗi quỹ đạo thay vì chỉ dựa vào ng
 
 ### 4. Tổng hợp mã Job Qualcomm AI Hub (`Arduino VENTUNO Q`, `qnn_dlc`)
 
-- **YOLO26n (FLUID 8 lớp — lưu tại [`models/yolo26n_fluid/aihub_jobs.json`](models/yolo26n_fluid/aihub_jobs.json)):**
+- **YOLO26n (FLUID 8 lớp — lưu tại [`models/yolo26n/aihub_jobs.json`](models/yolo26n/aihub_jobs.json)):**
   - Float: Compile `jgdj1ojkg` | Profile `j5qjq3kmg` | Inference check `jpvjkvomp`
   - **W8A16 (bản chọn):** Quantize `jp8lyz98g` | Compile `jgkjx3nop` | Profile `jgoj630d5` | Inference check `jpejmk105`
   - W8A8 (đối chứng, loại): Quantize `jgoj63j45` | Compile `j5wj6qjjg` | Profile `j5mjx3rq5` | Inference check `jprz3eke5`
-- **ConflictNet (lưu tại [`models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log`](models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log)):**
-  - **W8A16:** Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
+- **ConflictNet (W8A16):**
+  - Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
 
 ### 5. Tốc độ xử lý toàn pipeline
 
@@ -302,7 +297,7 @@ Nhờ học trực tiếp từ chuỗi quỹ đạo thay vì chỉ dựa vào ng
 | ConflictNet (32 cặp) | `80.23 ms` | **`0.091 ms`** |
 | **Tổng / Tốc độ** | `294.25 ms` (**`3.40 FPS`**) | **Đáp ứng mức `10 FPS` của camera** |
 
-*(Lưu ý: Mọi file trọng số đi kèm đều `< 10 MB`; bộ video thô FLUID 13,7–18 GB không đóng gói kèm kho mã nguồn mà tải bằng `scripts/download_fluid_web.py` hoặc từ [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset).)*
+*(Lưu ý: Mọi file trọng số đi kèm đều `< 10 MB`; bộ video thô FLUID 13,7–18 GB không đóng gói kèm kho mã nguồn mà tải bằng `scripts/data/download_fluid_web.py` hoặc từ [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset).)*
 
 ---
 
@@ -313,12 +308,11 @@ Nhờ học trực tiếp từ chuỗi quỹ đạo thay vì chỉ dựa vào ng
   - Bộ thư viện & header Qualcomm QNN runtime (`libQnnHtp.so`, `/usr/include/QNN`) trên thiết bị VENTUNO Q.
   - Bộ dữ liệu giao thông đô thị **FLUID** (`FI`, `FIDRT`, `TI`) gồm video, nhãn quỹ đạo, ma trận homography gốc và ảnh bản đồ drone tham chiếu.
 - **Phần nhóm tự thiết kế và viết hoàn toàn:**
-  - Chuẩn bị dữ liệu, finetune `YOLO26n` 8 lớp và chỉnh sửa đồ thị ONNX tách đầu ra tĩnh `(1,4,5040)` / `(1,8,5040)` (`scripts/finetune_yolo.py`, `scripts/aihub_deploy.py`).
-  - Tự thiết kế, trích xuất 12 đặc trưng bất biến tịnh tiến/quay và huấn luyện mô hình **`ConflictNet`** (4D `Conv2d` + `Linear`, `4.833` tham số, tensor tĩnh `(32,12,1,5)`) kèm đối chứng `TTC` & `TTC+DGT` (`src/core/conflict_net.py`, `notebooks/05_train_conflict_net.ipynb`).
-  - Toàn bộ pipeline suy luận `src/core/` (`pipeline.py`, `tracker.py`, `conflict.py`, `schema.py`) và lớp hiển thị/đo độ trễ (`overlay_renderer.py`, `latency_profiler.py`).
-  - Worker C-QNN chạy thường trực trên NPU qua pipe nhị phân (`c_worker/npu_worker.c`, `c_worker/qnn.h`, `c_worker/Makefile`) và script triển khai QDC (`scripts/qdc_setup.sh`, `scripts/package_for_ventunoq.py`).
-  - Hệ thống Web UI giám sát trực tiếp `FastAPI + WebSocket`, Traffic Engineering 6 tab, cảnh báo vùng xung đột `1.75x`, và công cụ streaming/replay (`web/`, `scripts/stream_video.py`, `scripts/replay_results.py`).
-  - Bộ slide thuyết trình 11 trang (`slides/`, `scripts/generate_slides.py`).
+  - Chuẩn bị dữ liệu, finetune `YOLO26n` 8 lớp và chỉnh sửa đồ thị ONNX tách đầu ra tĩnh `(1,4,5040)` / `(1,8,5040)` (`scripts/train/finetune_yolo.py`, `scripts/train/aihub_deploy.py`).
+  - Tự thiết kế, trích xuất 12 đặc trưng bất biến tịnh tiến/quay và huấn luyện mô hình **`ConflictNet`** (4D `Conv2d` + `Linear`, `4.833` tham số, tensor tĩnh `(32,12,1,5)`) kèm đối chứng `TTC` & `TTC+DGT` (`src/core/conflict_net.py`).
+  - Toàn bộ pipeline suy luận `src/core/` (`pipeline.py`, `tracker.py`, `conflict.py`, `schema.py`), runtime tiền/hậu xử lý (`src/detector_runtime.py`) và lớp hiển thị/đo độ trễ (`overlay_renderer.py`, `latency_profiler.py`).
+  - Worker C-QNN chạy thường trực trên NPU qua pipe nhị phân (`c_worker/npu_worker.c`, `c_worker/qnn.h`, `c_worker/Makefile`) và script triển khai QDC (`scripts/deploy/qdc_setup.sh`, `scripts/deploy/package_for_ventunoq.py`).
+  - Hệ thống Web UI giám sát trực tiếp `FastAPI + WebSocket`, Traffic Engineering 6 tab, cảnh báo vùng xung đột `1.75x`, và công cụ streaming/replay (`web/`, `scripts/cli/stream_video.py`, `scripts/cli/replay_results.py`).
 
 ---
 
@@ -329,20 +323,27 @@ TrafficIntersect-EdgeAI/
 ├── c_worker/                 # Worker C-QNN giữ model thường trực trên NPU (npu_worker.c, qnn.h, Makefile)
 ├── configs/                  # Cấu hình đường dẫn model, tham số và thiết bị (default.yaml)
 ├── data/                     # Video mẫu, ma trận homography (calibrations.json), nhãn GT và uploads
-├── demo/                     # Video demo hợp nhất 3 nút giao (demo_3intersections.mp4) & GIF (demo_preview.gif)
-├── docs/                     # Báo cáo kỹ thuật (detector_finetune.md, ct2_observations.md, qdc-ventunoq.md)
-├── models/                   # Trọng số YOLO26n và ConflictNet (.pt, .onnx, .dlc) + aihub_jobs.json
-├── notebooks/                # Notebook biên dịch AI Hub, huấn luyện, xuất segment và đánh giá (Kaggle/Colab)
-├── scripts/                  # Script train, quantize AI Hub, benchmark CLI và đóng gói VENTUNO Q / nộp bài
-├── slides/                   # Slide thuyết trình (.pptx, .pdf, .tex) và kịch bản + Q&A (talk_script.md)
+├── demo/                     # GIF minh họa giao diện giám sát (demo_preview.gif)
+├── models/
+│   ├── yolo26n/              # Trọng số YOLO26n (.pt, .onnx, .dlc) + aihub_jobs.json
+│   └── conflict_net/         # Trọng số ConflictNet (.pt, .onnx, .dlc)
+├── scripts/
+│   ├── cli/                  # run_ventunoq.py, stream_video.py, run_fluid_batch.py, replay_results.py
+│   ├── data/                 # prepare_fluid_web.py, download_fluid_web.py, install_fluid_videos.py, prepare_traffic_analysis.py
+│   ├── deploy/               # package_for_ventunoq.py, qdc_setup.sh, qdc_probe.py
+│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py, kaggle_*_uit_adrone.py, gpu3_bbox_runner.py
 ├── src/                      # Mã nguồn hệ thống:
 │   ├── core/                 #   pipeline.py, tracker.py, conflict.py, conflict_net.py, schema.py
+│   ├── detector_runtime.py   #   Letterbox, decode YOLO, NMS, QNN CLI & calibration loader
 │   ├── config_loader.py      #   Đọc và chuẩn hóa cấu hình YAML
 │   ├── frame_reader.py       #   Đọc luồng video / camera
+│   ├── frame_results.py      #   Ghi log JSONL từng khung hình
+│   ├── hf_video.py           #   Đọc video từ Hugging Face Bucket
+│   ├── stream_protocol.py    #   Đóng gói khung hình qua WebSocket
 │   ├── overlay_renderer.py   #   Vẽ bounding box, quỹ đạo, vùng xung đột và ảnh cắt 1.75x
 │   ├── latency_profiler.py   #   Đo độ trễ từng giai đoạn pipeline
 │   └── evaluation_report.py  #   Tổng hợp báo cáo đánh giá
-├── web/                      # Web server FastAPI + WebSocket (server.py) và giao diện (index.html)
+├── web/                      # Web server FastAPI + WebSocket (server.py) và giao diện 6 tab
 ├── LICENSE                   # Giấy phép mã nguồn mở Apache License 2.0
 ├── pyproject.toml            # Khai báo phụ thuộc và cấu hình dự án cho uv
 ├── requirements.txt          # Danh sách thư viện tương thích pip

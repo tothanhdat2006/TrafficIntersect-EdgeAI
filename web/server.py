@@ -32,7 +32,7 @@ from PIL import Image
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.run_ventunoq import (
+from src.detector_runtime import (
     decode_yolo_to_detections,
     letterbox_rgb,
     load_calibration,
@@ -921,22 +921,20 @@ def main() -> None:
 
     backend = args.backend
     if backend == "auto":
-        dlc_default = PROJECT_ROOT / "models" / "yolo26n_fluid" / "yolo26n_fluid_w8a16.dlc"
+        dlc_default = PROJECT_ROOT / "models" / "yolo26n" / "yolo26n_fluid_w8a16.dlc"
         backend = "npu" if (dlc_default.is_file() and os.name != "nt") else "onnx"
 
     if args.det_model:
         det_path = Path(args.det_model)
     elif backend == "onnx":
-        det_path = PROJECT_ROOT / "models" / "yolo26n_fluid" / "best.onnx"
+        det_path = PROJECT_ROOT / "models" / "yolo26n" / "best.onnx"
     else:
-        det_path = PROJECT_ROOT / "models" / "yolo26n_fluid" / "yolo26n_fluid_w8a16.dlc"
+        det_path = PROJECT_ROOT / "models" / "yolo26n" / "yolo26n_fluid_w8a16.dlc"
 
     if args.cnet_model:
         cnet_path: Path | None = Path(args.cnet_model)
     else:
-        cand = (
-            PROJECT_ROOT / "models" / "conflict_net_kaggle" / "conflict_net_work" / ("conflict_net.onnx" if backend == "onnx" else "conflict_net_w8a16.dlc")
-        )
+        cand = PROJECT_ROOT / "models" / "conflict_net" / ("conflict_net.onnx" if backend == "onnx" else "conflict_net_w8a16.dlc")
         alt = PROJECT_ROOT / "models" / ("conflict_net.onnx" if backend == "onnx" else "conflict_net_w8a16.dlc")
         cnet_path = cand if cand.is_file() else (alt if alt.is_file() else None)
 

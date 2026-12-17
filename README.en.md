@@ -17,7 +17,7 @@
 ## Table of Contents
 
 - [Overview & Implementation Level](#overview--implementation-level)
-- [Presentation Slides & Video Demos](#presentation-slides--video-demos)
+- [Demos & Web Dashboard](#demos--web-dashboard)
 - [System Architecture](#system-architecture)
 - [Quick Start](#quick-start)
   - [1. Run on PC (ONNX CPU)](#1-run-on-pc-onnx-cpu)
@@ -41,10 +41,8 @@
 
 ---
 
-## Presentation Slides & Video Demos
+## Demos & Web Dashboard
 
-- **Presentation Deck (11 slides):** [slides/TrafficIntersect_EdgeAI.pptx](slides/TrafficIntersect_EdgeAI.pptx) | [slides/slides.pdf](slides/slides.pdf) | Talk Script & Q&A: [slides/talk_script.md](slides/talk_script.md)
-- **Local Demo Video (2m 45s, 3 intersections):** [demo/demo_3intersections.mp4](demo/demo_3intersections.mp4)
 - **Merged 3-Intersection Walkthrough (FIDRT → FI → TI, GT-matched conflicts):** https://drive.google.com/open?id=1PSFzy_sTv3VH36E2ZbUwRTODNX6zd-5m
 - **45s Clip — FIDRT (`20250120_video`, GT-matched conflict `score=0.71` & `0.63`):** https://drive.google.com/open?id=1cQeGA2O2fsJGA3f1_kMJOWxlHblDSgDI
 - **45s Clip — FI (`20250121_video-2`, GT-matched conflict `score=0.68`):** https://drive.google.com/open?id=1LsbyGpx8L6FJ9YOvpfe4IS24dCR04DCu
@@ -102,9 +100,9 @@ Open `http://localhost:8000` in your browser.
 To prepare all 14 FLUID videos locally, place the trajectory and conflict CSV files under `data/fluid/sites/{FI,FIDRT,TI}/derived_data/`, then run:
 
 ```bash
-uv run python scripts/prepare_fluid_web.py
-uv run python scripts/download_fluid_web.py
-uv run python scripts/prepare_traffic_analysis.py
+uv run python scripts/data/prepare_fluid_web.py
+uv run python scripts/data/download_fluid_web.py
+uv run python scripts/data/prepare_traffic_analysis.py
 ```
 
 The first command computes per-video homography calibration matrices and prepares conflict ground truth; the second downloads the FI and TI video archives from Figshare (~13.7 GB) with checksum verification and resume support; the third builds lookup indices for conflict events, turning movements, and signal timings. Place the three FIDRT videos inside `data/fluid/video/` or `data/fluid/video/FIDRT/`. Note that calibrations match FLUID coordinates rather than an external survey, and drone reference images come from FLUID rather than live satellite tiles.
@@ -116,7 +114,7 @@ The UI also supports browser cameras and `rtsp://` / `rtsps://` streams under **
 Package the runtime code and compiled models into `dist/ventunoq_bundle.zip`:
 
 ```bash
-uv run python scripts/package_for_ventunoq.py
+uv run python scripts/deploy/package_for_ventunoq.py
 ```
 
 Copy the archive to VENTUNO Q, extract it, build the persistent C-QNN worker, and start the NPU-backed server:
@@ -138,19 +136,19 @@ unzip -o ventunoq_bundle.zip -d trafficintersect
 cd trafficintersect
 python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements.txt
-chmod +x scripts/qdc_setup.sh
-./scripts/qdc_setup.sh
-timeout 90s .venv/bin/python scripts/qdc_probe.py --backend npu
+chmod +x scripts/deploy/qdc_setup.sh
+./scripts/deploy/qdc_setup.sh
+timeout 90s .venv/bin/python scripts/deploy/qdc_probe.py --backend npu
 .venv/bin/python web/server.py --backend npu --host 127.0.0.1 --port 8000 --results-dir outputs/qdc-runs
 ```
 
-`qdc_setup.sh` locates the QNN SDK and compiles the NPU worker (set `QNN_INC` if headers live in a custom directory). Access the web server via the SSH/port-forwarding command shown in QDC's Connect panel. The public dataset bucket is [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset) — fetch a single clip first rather than copying the full 18 GB into a cloud session. See [docs/qdc-ventunoq.md](docs/qdc-ventunoq.md) for the tested Ubuntu 24.04 ARM64 / QAIRT 2.49 setup guide.
+`scripts/deploy/qdc_setup.sh` locates the QNN SDK and compiles the NPU worker (tested on Ubuntu 24.04 ARM64, QCS8275, QAIRT 2.49; set `QNN_INC` if headers live in a custom directory). Access the web server via the SSH/port-forwarding command shown in QDC's Connect panel. The public dataset bucket is [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset) — fetch a single clip first rather than copying the full 18 GB into a cloud session.
 
 ### 4. Command-Line Evaluation (CLI)
 
 ```bash
-uv run python scripts/run_ventunoq.py --backend onnx \
-  --model models/yolo26n_fluid/best.onnx --source data/fluid/video/20250120_video.mp4
+uv run python scripts/cli/run_ventunoq.py --backend onnx \
+  --model models/yolo26n/best.onnx --source data/fluid/video/20250120_video.mp4
 ```
 
 The CLI saves `frames_*.jsonl` under `--output-dir` (and the web server writes the same schema under `--results-dir`), logging per-frame metadata, stage latencies, normalized/pixel post-NMS boxes, track IDs, and conflict events.
@@ -158,22 +156,22 @@ The CLI saves `frames_*.jsonl` under `--output-dir` (and the web server writes t
 Use `--no-render --max-frames 0` for benchmark-only runs, or add `--stream-json` to emit lightweight JSONL over SSH without transferring overlay frames:
 
 ```bash
-python3 scripts/run_ventunoq.py --backend npu --source clip.mp4 \
-  --model models/yolo26n_fluid/yolo26n_fluid_w8a16.dlc \
+python3 scripts/cli/run_ventunoq.py --backend npu --source clip.mp4 \
+  --model models/yolo26n/yolo26n_fluid_w8a16.dlc \
   --no-render --stream-json --max-frames 0 > frames.jsonl
 ```
 
-Render an offline replay MP4 locally from saved JSONL with `scripts/replay_results.py`:
+Render an offline replay MP4 locally from saved JSONL with `scripts/cli/replay_results.py`:
 
 ```bash
-python3 scripts/replay_results.py --source clip.mp4 \
+python3 scripts/cli/replay_results.py --source clip.mp4 \
   --results frames.jsonl --output replay.mp4
 ```
 
-To stream pre-letterboxed model-size frames over WebSocket to `/ws/infer` (see [docs/streaming.md](docs/streaming.md)):
+To stream pre-letterboxed model-size frames over WebSocket to `/ws/infer`:
 
 ```bash
-uv run python scripts/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
+uv run python scripts/cli/stream_video.py --url ws://127.0.0.1:8002/ws/infer \
   --source data/fluid/video/20250120_video.mp4 \
   --calib-json data/calibrations.json --require-npu
 ```
@@ -230,12 +228,12 @@ By learning directly from 5-frame relative trajectory dynamics instead of rigid 
 
 ### 4. Qualcomm AI Hub Job Ledger (`Arduino VENTUNO Q`, `qnn_dlc`)
 
-- **YOLO26n (8-class FLUID — stored in [`models/yolo26n_fluid/aihub_jobs.json`](models/yolo26n_fluid/aihub_jobs.json)):**
+- **YOLO26n (8-class FLUID — stored in [`models/yolo26n/aihub_jobs.json`](models/yolo26n/aihub_jobs.json)):**
   - Float: Compile `jgdj1ojkg` | Profile `j5qjq3kmg` | Inference check `jpvjkvomp`
   - **W8A16 (selected):** Quantize `jp8lyz98g` | Compile `jgkjx3nop` | Profile `jgoj630d5` | Inference check `jpejmk105`
   - W8A8 (ablation, rejected): Quantize `jgoj63j45` | Compile `j5wj6qjjg` | Profile `j5mjx3rq5` | Inference check `jprz3eke5`
-- **ConflictNet (stored in [`models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log`](models/conflict_net_kaggle/fluid-train-conflictnet-level-3.log)):**
-  - **W8A16:** Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
+- **ConflictNet (W8A16):**
+  - Quantize `jgldjxw85` | Compile & Profile `jgz61mzk5` | Inference check `jp19rj125`
 
 ### 5. End-to-End Pipeline Speed
 
@@ -247,7 +245,7 @@ By learning directly from 5-frame relative trajectory dynamics instead of rigid 
 | ConflictNet (32 pairs) | `80.23 ms` | **`0.091 ms`** |
 | **Total / Throughput** | `294.25 ms` (**`3.40 FPS`**) | **Meets `10 FPS` camera budget** |
 
-*(Note: All packaged model files are `< 10 MB`; raw 13.7–18 GB FLUID videos are excluded from git/archives and downloaded via `scripts/download_fluid_web.py` or [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset).)*
+*(Note: All packaged model files are `< 10 MB`; raw 13.7–18 GB FLUID videos are excluded from git/archives and downloaded via `scripts/data/download_fluid_web.py` or [`bibocat/fluid-edgeai-dataset`](https://huggingface.co/buckets/bibocat/fluid-edgeai-dataset).)*
 
 ---
 
@@ -258,12 +256,11 @@ By learning directly from 5-frame relative trajectory dynamics instead of rigid 
   - Qualcomm QNN runtime libraries and headers (`libQnnHtp.so`, `/usr/include/QNN`) provided on VENTUNO Q.
   - **FLUID** urban intersection dataset (`FI`, `FIDRT`, `TI`) providing raw videos, trajectory/conflict annotations, calibration homographies, and drone reference maps.
 - **Original Team Design & Implementation:**
-  - Dataset preparation, 8-class `YOLO26n` fine-tuning, and ONNX graph export splitting static `(1,4,5040)` / `(1,8,5040)` outputs (`scripts/finetune_yolo.py`, `scripts/aihub_deploy.py`).
-  - Design and training of **`ConflictNet`** (12 translation- and rotation-invariant pair features, static `(32,12,1,5)` 4D `Conv2d` + `Linear` model with `4,833` parameters) alongside `TTC` / `TTC+DGT` baselines (`src/core/conflict_net.py`, `notebooks/05_train_conflict_net.ipynb`).
-  - Core inference pipeline in `src/core/` (`pipeline.py`, `tracker.py`, `conflict.py`, `schema.py`), overlay renderer, and stage latency profiler (`src/`).
-  - Persistent C-QNN NPU binary-pipe worker (`c_worker/npu_worker.c`, `c_worker/qnn.h`, `c_worker/Makefile`) and QDC deployment scripts (`scripts/qdc_setup.sh`, `scripts/package_for_ventunoq.py`).
-  - Real-time `FastAPI + WebSocket` web UI, 6-tab Traffic Engineering workspace, `1.75x` conflict-zone alert crops, and streaming/replay tools (`web/`, `scripts/stream_video.py`, `scripts/replay_results.py`).
-  - 11-slide Capstone presentation deck and speaker notes (`slides/`, `scripts/generate_slides.py`).
+  - Dataset preparation, 8-class `YOLO26n` fine-tuning, and ONNX graph export splitting static `(1,4,5040)` / `(1,8,5040)` outputs (`scripts/train/finetune_yolo.py`, `scripts/train/aihub_deploy.py`).
+  - Design and training of **`ConflictNet`** (12 translation- and rotation-invariant pair features, static `(32,12,1,5)` 4D `Conv2d` + `Linear` model with `4,833` parameters) alongside `TTC` / `TTC+DGT` baselines (`src/core/conflict_net.py`).
+  - Core inference pipeline in `src/core/` (`pipeline.py`, `tracker.py`, `conflict.py`, `schema.py`), runtime helpers (`src/detector_runtime.py`), overlay renderer, and stage latency profiler (`src/`).
+  - Persistent C-QNN NPU binary-pipe worker (`c_worker/npu_worker.c`, `c_worker/qnn.h`, `c_worker/Makefile`) and QDC deployment scripts (`scripts/deploy/qdc_setup.sh`, `scripts/deploy/package_for_ventunoq.py`).
+  - Real-time `FastAPI + WebSocket` web UI, 6-tab Traffic Engineering workspace, `1.75x` conflict-zone alert crops, and streaming/replay tools (`web/`, `scripts/cli/stream_video.py`, `scripts/cli/replay_results.py`).
 
 ---
 
@@ -274,20 +271,27 @@ TrafficIntersect-EdgeAI/
 ├── c_worker/                 # Persistent C-QNN NPU worker (npu_worker.c, qnn.h, Makefile)
 ├── configs/                  # YAML model, device, and profiler configuration (default.yaml)
 ├── data/                     # Sample videos, homographies (calibrations.json), GT labels, and uploads
-├── demo/                     # Merged 3-intersection demo video (demo_3intersections.mp4) & GIF (demo_preview.gif)
-├── docs/                     # Technical notes (detector_finetune.md, ct2_observations.md, qdc-ventunoq.md)
-├── models/                   # YOLO26n & ConflictNet weights (.pt, .onnx, .dlc) + aihub_jobs.json
-├── notebooks/                # AI Hub compile/profile, training, demo export, and clean evaluation notebooks
-├── scripts/                  # Training, AI Hub quantization, CLI benchmark, and VENTUNO Q / submission packagers
-├── slides/                   # Presentation deck (.pptx, .pdf, .tex) and talk script + Q&A (talk_script.md)
+├── demo/                     # Web UI demo animation (demo_preview.gif)
+├── models/
+│   ├── yolo26n/              # YOLO26n weights (.pt, .onnx, .dlc) + aihub_jobs.json
+│   └── conflict_net/         # ConflictNet weights (.pt, .onnx, .dlc)
+├── scripts/
+│   ├── cli/                  # run_ventunoq.py, stream_video.py, run_fluid_batch.py, replay_results.py
+│   ├── data/                 # prepare_fluid_web.py, download_fluid_web.py, install_fluid_videos.py, prepare_traffic_analysis.py
+│   ├── deploy/               # package_for_ventunoq.py, qdc_setup.sh, qdc_probe.py
+│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py, kaggle_*_uit_adrone.py, gpu3_bbox_runner.py
 ├── src/                      # Core system modules:
 │   ├── core/                 #   pipeline.py, tracker.py, conflict.py, conflict_net.py, schema.py
+│   ├── detector_runtime.py   #   Letterbox, YOLO decoding, NMS, QNN CLI & calibration loader
 │   ├── config_loader.py      #   YAML configuration loader
 │   ├── frame_reader.py       #   Video / camera frame reader
+│   ├── frame_results.py      #   Per-frame JSONL writer
+│   ├── hf_video.py           #   Hugging Face Bucket video reader
+│   ├── stream_protocol.py    #   WebSocket frame packer/unpacker
 │   ├── overlay_renderer.py   #   Bounding box, trajectory, red conflict zone, and 1.75x alert crops
 │   ├── latency_profiler.py   #   Per-stage latency profiler
 │   └── evaluation_report.py  #   Evaluation metrics & report generator
-├── web/                      # FastAPI + WebSocket server (server.py) and dashboard frontend
+├── web/                      # FastAPI + WebSocket server (server.py) and 6-tab dashboard
 ├── LICENSE                   # Apache License 2.0
 ├── pyproject.toml            # uv project configuration and dependencies
 ├── requirements.txt          # pip-compatible dependencies

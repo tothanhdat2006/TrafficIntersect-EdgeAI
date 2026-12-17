@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
-from scripts.run_ventunoq import decode_yolo_to_detections
+from src.detector_runtime import decode_yolo_to_detections
 from src.core.pipeline import IntersectionPipeline
 from src.core.schema import Calibration
 from src.frame_results import FrameResultWriter, make_frame_record

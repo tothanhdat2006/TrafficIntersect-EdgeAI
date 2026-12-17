@@ -8,10 +8,10 @@ input:
 
 model:
   # Paths to compiled artifacts from Qualcomm AI Hub (Float vs Quantized)
-  float_model_path: "models/model_float.dlc"
-  quantized_model_path: "models/model_w8a8.dlc"
+  float_model_path: "models/yolo26n/yolo26n_fluid_float.dlc"
+  quantized_model_path: "models/yolo26n/yolo26n_fluid_w8a16.dlc"
   input_width: 640
-  input_height: 640
+  input_height: 384
 
 aihub:
   device_name: "Arduino VENTUNO Q"

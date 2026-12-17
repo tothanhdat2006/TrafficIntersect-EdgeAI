@@ -32,7 +32,7 @@ def install_recording_routes(app, state: dict, root: Path) -> None:
                 data = json.loads(path.read_text())
                 pid = int(data["pid"])
                 command = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace")
-                alive = "scripts/run_fluid_batch.py" in command and str(path) in command
+                alive = "run_fluid_batch.py" in command and str(path) in command
             except (ValueError, KeyError, OSError):
                 alive = False
                 try:
@@ -216,7 +216,7 @@ def install_recording_routes(app, state: dict, root: Path) -> None:
         folder().mkdir(parents=True, exist_ok=True)
         path = folder() / f"stream_{identity}.jsonl"
         log_path = folder() / f"stream_{identity}.log"
-        command = [sys.executable, str(root / "scripts/stream_video.py"), "--source", source,
+        command = [sys.executable, str(root / "scripts/cli/stream_video.py"), "--source", source,
                    "--url", address, "--output-file", str(path), "--conflict-mode", mode,
                    "--max-frames", str(limit), "--encoding", encoding]
         calibration = root / "data/calibrations.json"
