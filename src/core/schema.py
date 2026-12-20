@@ -81,3 +81,6 @@ class TrackerParams:
     # A box smaller than this share of the track's median area (pole, image edge)
     # does not update position or velocity. 0 disables the check.
     min_area_ratio: float = 0.0
+    # Kalman filter 
+    high_conf_th: float = 0.25 
+    low_conf_th: float = 0.10
