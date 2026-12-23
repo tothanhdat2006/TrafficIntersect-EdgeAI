@@ -18,7 +18,7 @@ from .schema import (
     Detection,
     TrackerParams,
 )
-from .tracker import create_tracker
+from . import create_tracker
 
 COCO_TO_FLUID: dict[str, str] = {
     "person": "pedestrian",
@@ -85,14 +85,18 @@ class IntersectionPipeline:
         if detections:
             boxes = np.array([d.xyxy_px for d in detections], dtype=np.float64)
             cls_list = [d.cls for d in detections]
+            confs = np.array([d.conf for d in detections], dtype=np.float64)
             pos_m = project_centers_to_ground(boxes, self.calib)
         else:
             cls_list = []
+            confs = np.empty(0, dtype=np.float64)
             pos_m = np.empty((0, 2), dtype=np.float64)
 
-        track_ids = self.tracker.update(frame_id, pos_m, cls_list)
+        track_ids = self.tracker.update(frame_id, pos_m, cls_list, confs=confs)
         self.last_track_ids = track_ids
         for d, tid in zip(detections, track_ids):
+            if tid < 0:
+                continue
             x1, y1, x2, y2 = d.xyxy_px
             self._area_hist[tid].append(max(0.0, (x2 - x1) * (y2 - y1)))
         t_trk1 = time.perf_counter()
@@ -121,6 +125,8 @@ class IntersectionPipeline:
         headings: list[float] = []
 
         for idx, tid in enumerate(track_ids):
+            if tid < 0:
+                continue
             trk = self.tracker.tracks[tid]
             if len(trk["frames"]) < self.conflict_params.min_hits:
                 continue

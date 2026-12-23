@@ -13,7 +13,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.core import create_tracker
-from src.core.schema import TrackerParams
+from src.core.pipeline import IntersectionPipeline
+from src.core.schema import Calibration, Detection, TrackerParams
 from src.core.tracker import (
     BaseTracker,
     ByteTrackTracker,
@@ -214,6 +215,25 @@ class TestTrackerFactory(unittest.TestCase):
     def test_create_tracker_rejects_unknown_mode(self) -> None:
         with self.assertRaises(ValueError):
             create_tracker("unknown_mode")
+
+
+class TestIntersectionPipelineTracker(unittest.TestCase):
+    def _calib(self) -> Calibration:
+        return Calibration(
+            video_id="unit_test",
+            H_img_to_ground=(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0),
+        )
+
+    def test_pipeline_supports_all_tracker_modes_and_ignores_untracked(self) -> None:
+        for mode in ("greedy", "kalman", "bytetrack"):
+            pipe = IntersectionPipeline(calib=self._calib(), tracker_name=mode)
+            det_hi = Detection(frame_id=0, cls="car", conf=0.90, xyxy_px=(0.0, 0.0, 2.0, 2.0))
+            det_lo = Detection(frame_id=0, cls="car", conf=0.15, xyxy_px=(20.0, 20.0, 22.0, 22.0))
+            events, _ = pipe.step(frame_id=0, detections=[det_hi, det_lo])
+            self.assertEqual(events, [])
+            self.assertGreaterEqual(pipe.last_track_ids[0], 0)
+            if mode == "bytetrack":
+                self.assertEqual(pipe.last_track_ids[1], -1)
 
 
 if __name__ == "__main__":
