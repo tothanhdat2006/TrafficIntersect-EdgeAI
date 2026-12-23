@@ -7,10 +7,10 @@ from collections import defaultdict, deque
 
 import numpy as np
 
-from src.evaluation_report import ProcessLatency
+from src.eval.evaluation_report import ProcessLatency
 
-from .conflict import find_conflicts, find_conflicts_with_dgt
-from .conflict_net import ConflictNetPredictor, compute_pair_features_batch
+from .conflict.conflict import find_conflicts, find_conflicts_with_dgt
+from .conflict.conflict_net import ConflictNetPredictor, compute_pair_features_batch
 from .schema import (
     Calibration,
     ConflictEvent,
@@ -18,7 +18,7 @@ from .schema import (
     Detection,
     TrackerParams,
 )
-from .tracker import GreedyTracker
+from .tracking.tracker import GreedyTracker
 
 COCO_TO_FLUID: dict[str, str] = {
     "person": "pedestrian",

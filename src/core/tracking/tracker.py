@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .schema import TrackerParams
+from ..schema import TrackerParams
 
 LIGHT = {"moped", "pedestrian"}  # may not be matched to a motor vehicle
 

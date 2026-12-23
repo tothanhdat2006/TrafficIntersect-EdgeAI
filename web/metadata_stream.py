@@ -10,11 +10,11 @@ from pathlib import Path
 import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 
-from src.detector_runtime import decode_yolo_to_detections
 from src.core.pipeline import IntersectionPipeline
 from src.core.schema import Calibration
-from src.frame_results import FrameResultWriter, make_frame_record
-from src.stream_protocol import unpack_frame
+from src.io.frame_results import FrameResultWriter, make_frame_record
+from src.io.stream_protocol import unpack_frame
+from src.runtime.detector_runtime import decode_yolo_to_detections
 
 
 def install_metadata_routes(app, state: dict) -> None:
