@@ -20,6 +20,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -134,12 +135,24 @@ def run(
         tracker_params: Hyperparameters passed to ``create_tracker``.
 
     Returns:
-        Dict containing ``objects``, ``id_switches``, ``one_id_objects``, and ``main_id_share``.
+        Dict containing ``objects``, ``id_switches``, ``one_id_objects``, ``main_id_share``,
+        ``idf1``, ``mota``, ``frag``, ``mt``, ``ml``, ``latency_mean_ms``, and ``latency_p95_ms``.
     """
     tracker = create_tracker(tracker_mode, tracker_params)
     seen: dict[int, list[int]] = defaultdict(list)  # reference id -> tracker ids over time
+    gt_present: dict[int, list[int]] = defaultdict(list)  # gt_id -> frames present in ref
+    gt_matched: dict[int, set[int]] = defaultdict(set)  # gt_id -> frames matched to a track
+    gt_total_frames: Counter[int] = Counter()
+    pred_total_frames: Counter[int] = Counter()
+    pair_overlap: Counter[tuple[int, int]] = Counter()
+    last_tid: dict[int, int] = {}
+    gt_total = 0
+    fp_total = 0
+    fn_total = 0
+    idsw_all = 0
     lat_ms = []
-    for frame, (boxes, cls, confs) in dets.items():
+    for frame in sorted(dets):
+        boxes, cls, confs = dets[frame]
         # Filter
         if tracker_mode == "bytetrack":
             mask = confs >= tracker_params.low_conf_th
@@ -155,31 +168,106 @@ def run(
         else:
             pos = np.empty((0, 2))
 
-        
         t0 = time.perf_counter()
         ids = tracker.update(frame, pos, cls, confs=confs)
         lat_ms.append((time.perf_counter() - t0) * 1000.0)
 
+        active_tids = [tid for tid in ids if tid >= 0]
+        for tid in active_tids:
+            pred_total_frames[tid] += 1
+
         gt = ref.get(frame, [])
+        gt_total += len(gt)
+        for gid, _ in gt:
+            gt_present[gid].append(frame)
+            gt_total_frames[gid] += 1
+
         if not len(boxes) or not gt:
+            fp_total += len(active_tids)
+            fn_total += len(gt)
             continue
+
         iou = iou_matrix(boxes, np.array([g[1] for g in gt]))
-        used = set()
+        used_det: set[int] = set()
+        used_gt: set[int] = set()
+        tp_frame = 0
         for d, g in sorted(zip(*np.nonzero(iou >= 0.5)), key=lambda p: -iou[p]):
-            if d not in used and gt[g][0] not in used:
-                if ids[d] < 0:
-                    continue
-                used.update((d, gt[g][0]))
-                seen[gt[g][0]].append(ids[d])
+            gid = gt[g][0]
+            if d in used_det or gid in used_gt:
+                continue
+            tid = ids[d]
+            if tid < 0:
+                continue
+            used_det.add(int(d))
+            used_gt.add(gid)
+            tp_frame += 1
+            seen[gid].append(tid)
+            gt_matched[gid].add(frame)
+            pair_overlap[(gid, tid)] += 1
+            if gid in last_tid and last_tid[gid] != tid:
+                idsw_all += 1
+            last_tid[gid] = tid
+
+        fp_total += len(active_tids) - tp_frame
+        fn_total += len(gt) - tp_frame
+
     objects = [v for v in seen.values() if len(v) >= 10]  # at least 1 s of matched detections
     switches = sum(sum(a != b for a, b in zip(v, v[1:])) for v in objects)
     # share of matched detections carrying the object's most frequent tracker id
     kept = sum(Counter(v).most_common(1)[0][1] for v in objects) / max(sum(map(len, objects)), 1)
+
+    # MOTA (all GT frames evaluated in dets)
+    mota = 1.0 - (fn_total + fp_total + idsw_all) / max(gt_total, 1)
+
+    # IDF1 via global 1-to-1 Hungarian assignment between GT trajectories and predicted track IDs
+    gt_ids = list(gt_total_frames)
+    pred_ids = list(pred_total_frames)
+    if gt_ids and pred_ids:
+        gt_idx = {gid: i for i, gid in enumerate(gt_ids)}
+        pred_idx = {tid: j for j, tid in enumerate(pred_ids)}
+        overlap = np.zeros((len(gt_ids), len(pred_ids)), dtype=np.float64)
+        for (gid, tid), cnt in pair_overlap.items():
+            overlap[gt_idx[gid], pred_idx[tid]] = cnt
+        row_ind, col_ind = linear_sum_assignment(-overlap)
+        idtp = float(overlap[row_ind, col_ind].sum())
+    else:
+        idtp = 0.0
+    idfp = float(sum(pred_total_frames.values())) - idtp
+    idfn = float(sum(gt_total_frames.values())) - idtp
+    idf1 = (2.0 * idtp) / max(2.0 * idtp + idfp + idfn, 1.0)
+
+    # Fragmentation (Frag), Mostly Tracked (MT >= 80%), Mostly Lost (ML < 20%)
+    frag = 0
+    mt = 0
+    ml = 0
+    for gid, frms in gt_present.items():
+        matched_set = gt_matched.get(gid, set())
+        seen_before = False
+        in_gap = False
+        for f in sorted(frms):
+            if f in matched_set:
+                if seen_before and in_gap:
+                    frag += 1
+                seen_before = True
+                in_gap = False
+            elif seen_before:
+                in_gap = True
+        ratio = len(matched_set) / max(len(frms), 1)
+        if ratio >= 0.8:
+            mt += 1
+        elif ratio < 0.2:
+            ml += 1
+
     return {
         "objects": len(objects),
         "id_switches": switches,
         "one_id_objects": sum(len(set(v)) == 1 for v in objects),
         "main_id_share": round(kept, 4),
+        "idf1": round(idf1, 4),
+        "mota": round(mota, 4),
+        "frag": frag,
+        "mt": mt,
+        "ml": ml,
         "latency_mean_ms": round(float(np.mean(lat_ms)), 4) if lat_ms else 0.0,
         "latency_p95_ms": round(float(np.percentile(lat_ms, 95)), 4) if lat_ms else 0.0,
     }
@@ -313,8 +401,9 @@ def format_comparison_table(rows: list[dict[str, int | float | str]]) -> str:
         Formatted Markdown table string.
     """
     headers = [
-        "Tracker", "Objects", "ID Switches", "1-ID Objects",
-        "Main ID Share", "Mean (ms)", "P95 (ms)", "CNet P", "CNet R", "CNet F1",
+        "Tracker", "Objects", "IDSW", "1-ID",
+        "Main ID", "IDF1", "MOTA", "Frag", "MT", "ML",
+        "Mean (ms)", "P95 (ms)", "CNet P", "CNet R", "CNet F1",
     ]
     lines = [
         "| " + " | ".join(headers) + " |",
@@ -327,7 +416,9 @@ def format_comparison_table(rows: list[dict[str, int | float | str]]) -> str:
 
         lines.append(
             f"| {r['tracker']} | {_fmt('objects')} | {_fmt('id_switches')} | {_fmt('one_id_objects')} "
-            f"| {_fmt('main_id_share')} | {_fmt('latency_mean_ms')} | {_fmt('latency_p95_ms')} "
+            f"| {_fmt('main_id_share')} | {_fmt('idf1')} | {_fmt('mota')} | {_fmt('frag')} "
+            f"| {_fmt('mt')} | {_fmt('ml')} "
+            f"| {_fmt('latency_mean_ms')} | {_fmt('latency_p95_ms')} "
             f"| {_fmt('cnet_precision')} | {_fmt('cnet_recall')} | {_fmt('cnet_f1')} |"
         )
     return "\n".join(lines)
