@@ -6,6 +6,7 @@ No appearance features.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
@@ -13,19 +14,46 @@ from .schema import TrackerParams
 
 LIGHT = {"moped", "pedestrian"}  # may not be matched to a motor vehicle
 
+class BaseTracker(ABC):
+    """Shared contract (Strategy interface) for all ground-plane trackers."""
 
-class GreedyTracker:
     def __init__(self, params: TrackerParams = TrackerParams()):
         self.p = params
         # Active tracks keyed by track_id: {frames, pos, vel, cls}
         self.tracks: dict[int, dict] = {}
         self._next = 0  # Monotonic counter for assigning new track IDs
 
-    def update(self, frame: int, pos: np.ndarray, cls: list[str]) -> list[int]:
+    def _prune_stale(self, frame: int) -> None:
+        stale = [
+            tid for tid, k in self.tracks.items()
+            if frame - k["frames"][-1] > self.p.max_age_frames + 1
+        ]
+        for tid in stale:
+            del self.tracks[tid]
+
+    @abstractmethod
+    def update(
+        self,
+        frame: int,
+        pos: np.ndarray,
+        cls: list[str],
+        confs: np.ndarray | None = None,
+    ) -> list[int]:
+        """Assign a track ID per detection (-1 if unmatched)."""
+        raise NotImplementedError
+
+
+class GreedyTracker(BaseTracker):
+    def update(
+        self,
+        frame: int,
+        pos: np.ndarray,
+        cls: list[str],
+        confs: np.ndarray | None = None,
+    ) -> list[int]:
         """Assign a track ID to every detection of one frame (positions in metres)."""
         # 1. Prune tracks unseen for longer than max_age_frames + 1
-        for tid in [t for t, k in self.tracks.items() if frame - k["frames"][-1] > self.p.max_age_frames + 1]:
-            del self.tracks[tid]
+        self._prune_stale(frame)
 
         keys = list(self.tracks)  # Ordered track IDs aligned with matrix rows
         out = [-1] * len(pos)     # Assigned track_id per detection (-1 = unmatched)
@@ -68,7 +96,7 @@ class GreedyTracker:
         return out
 
 
-class KalmanTracker:
+class KalmanTracker(BaseTracker):
     def __init__(self, params: TrackerParams = TrackerParams()):
         """
         Kalman filter use (x, y, v_x, v_y) where:
@@ -80,11 +108,7 @@ class KalmanTracker:
             and we would omit the s (size of object), s' (change relative to s) 
             and r (ratio between width/height) parameter        
         """
-        self.p = params
-        # Active tracks keyed by track_id: {frames, pos, vel, cls}
-        self.tracks: dict[int, dict] = {}
-        self._next = 0
-
+        super().__init__(params)
         # Observation matrix H: trim v_x and v_y
         self.H = np.array([
             [1, 0, 0, 0],
@@ -157,9 +181,14 @@ class KalmanTracker:
             k["pos"] = (k["pos"] + [pos[col]])[-self.p.velocity_window:]
         return out
 
-    def update(self, frame: int, pos: np.ndarray, cls: list[str]) -> list[int]:
-        for tid in [t for t, k in self.tracks.items() if frame - k["frames"][-1] > self.p.max_age_frames + 1]:
-            del self.tracks[tid]
+    def update(
+        self,
+        frame: int,
+        pos: np.ndarray,
+        cls: list[str],
+        confs: np.ndarray | None = None,
+    ) -> list[int]:
+        self._prune_stale(frame)
 
         tracks = list(self.tracks)  # Ordered track IDs aligned with matrix rows
         out = self._match_and_update(frame, tracks, pos, cls)

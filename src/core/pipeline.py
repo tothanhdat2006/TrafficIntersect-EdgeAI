@@ -18,7 +18,7 @@ from .schema import (
     Detection,
     TrackerParams,
 )
-from .tracker import GreedyTracker
+from .tracker import create_tracker
 
 COCO_TO_FLUID: dict[str, str] = {
     "person": "pedestrian",
@@ -52,6 +52,7 @@ class IntersectionPipeline:
         calib: Calibration,
         video_fps: float = 10.0,
         tracker_params: TrackerParams = TrackerParams(),
+        tracker_name: str = "greedy",
         conflict_params: ConflictParams = ConflictParams(),
         mode: str = "ttc",
         conflict_net: ConflictNetPredictor | None = None,
@@ -60,7 +61,7 @@ class IntersectionPipeline:
             raise ValueError(f"Unsupported conflict mode: {mode}")
         self.calib = calib
         self.video_fps = video_fps
-        self.tracker = GreedyTracker(tracker_params)
+        self.tracker = create_tracker(tracker_name, tracker_params)
         self.conflict_params = conflict_params
         self.mode = mode
         self.enable_conflicts = True

@@ -12,8 +12,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.core import create_tracker
 from src.core.schema import TrackerParams
-from src.core.tracker import ByteTrackTracker, GreedyTracker, KalmanTracker
+from src.core.tracker import (
+    BaseTracker,
+    ByteTrackTracker,
+    GreedyTracker,
+    KalmanTracker,
+)
 
 
 def _empty_pos() -> np.ndarray:
@@ -186,6 +192,28 @@ class TestByteTrackTracker(unittest.TestCase):
         self.assertNotEqual(out[1], tid0)
         self.assertEqual(out[2], -1)
         self.assertEqual(len(trk.tracks), 2)
+
+
+class TestTrackerFactory(unittest.TestCase):
+    def test_base_tracker_is_abstract(self) -> None:
+        with self.assertRaises(TypeError):
+            BaseTracker()  # type: ignore[abstract]
+
+    def test_create_tracker_returns_expected_subclasses(self) -> None:
+        params = TrackerParams(match_gate_m=3.0)
+        for mode, cls in (
+            ("greedy", GreedyTracker),
+            ("kalman", KalmanTracker),
+            ("bytetrack", ByteTrackTracker),
+        ):
+            trk = create_tracker(mode, params)
+            self.assertIsInstance(trk, BaseTracker)
+            self.assertIsInstance(trk, cls)
+            self.assertEqual(trk.p.match_gate_m, 3.0)
+
+    def test_create_tracker_rejects_unknown_mode(self) -> None:
+        with self.assertRaises(ValueError):
+            create_tracker("unknown_mode")
 
 
 if __name__ == "__main__":
