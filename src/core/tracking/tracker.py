@@ -165,6 +165,8 @@ class KalmanTracker(BaseTracker):
         pred_light = np.array([self.tracks[tid]["cls"] in LIGHT for tid in tracks])
         det_light = np.array([c in LIGHT for c in cls])
         cost[pred_light[:, None] != det_light[None, :]] = 1e6
+        # Gate before Hungarian solving so out-of-gate pairs cannot distort valid matches
+        cost[cost > self.p.match_gate_m] = 1e6
 
         row_inds, col_inds = linear_sum_assignment(cost)
         for row, col in zip(row_inds, col_inds):
