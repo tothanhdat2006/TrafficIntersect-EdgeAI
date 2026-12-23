@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from src.core.schema import ConflictEvent, Detection
-from src.evaluation_report import ProcessLatency
+from src.eval.evaluation_report import ProcessLatency
 
 
 def make_frame_record(

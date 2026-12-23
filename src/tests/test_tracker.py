@@ -15,7 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.core import create_tracker
 from src.core.pipeline import IntersectionPipeline
 from src.core.schema import Calibration, Detection, TrackerParams
-from src.core.tracker import (
+from src.core.tracking.tracker import (
     BaseTracker,
     ByteTrackTracker,
     GreedyTracker,

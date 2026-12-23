@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from finetune_yolo import CLASSES, iou_matrix
 from src.core import TrackerParams, create_tracker
-from src.core.conflict_net import ConflictNetPredictor
+from src.core.conflict.conflict_net import ConflictNetPredictor
 from src.core.pipeline import IntersectionPipeline
 from src.core.schema import Calibration, Detection
 

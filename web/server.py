@@ -32,17 +32,17 @@ from PIL import Image
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.detector_runtime import (
+from src.core.conflict.conflict_net import ConflictNetPredictor
+from src.core.pipeline import IntersectionPipeline
+from src.core.schema import Calibration
+from src.io.frame_results import FrameResultWriter
+from src.runtime.detector_runtime import (
     decode_yolo_to_detections,
     letterbox_rgb,
     load_calibration,
     run_qnn_dlc,
 )
-from src.core.conflict_net import ConflictNetPredictor
-from src.core.pipeline import IntersectionPipeline
-from src.core.schema import Calibration
-from src.frame_results import FrameResultWriter
-from src.overlay_renderer import OverlayRenderer
+from src.viz.overlay_renderer import OverlayRenderer
 from web.engineering import install_engineering_routes
 from web.metadata_stream import install_metadata_routes
 from web.recordings import install_recording_routes

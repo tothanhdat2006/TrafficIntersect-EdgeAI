@@ -1,10 +1,10 @@
 """Domain-agnostic and unlocked utilities for TrafficIntersect-EdgeAI."""
 
-from .config_loader import load_config
-from .evaluation_report import EvaluationReportExporter, EvaluationResult, ProcessLatency
-from .frame_reader import FramePacket, FrameReader
-from .latency_profiler import LatencyProfiler
-from .overlay_renderer import OverlayRenderer
+from .eval.evaluation_report import EvaluationReportExporter, EvaluationResult, ProcessLatency
+from .eval.latency_profiler import LatencyProfiler
+from .io.frame_reader import FramePacket, FrameReader
+from .runtime.config_loader import load_config
+from .viz.overlay_renderer import OverlayRenderer
 
 __all__ = [
     "load_config",

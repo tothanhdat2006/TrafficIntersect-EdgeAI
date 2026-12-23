@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .schema import TrackerParams
+from ..schema import TrackerParams
 
 LIGHT = {"moped", "pedestrian"}  # may not be matched to a motor vehicle
 

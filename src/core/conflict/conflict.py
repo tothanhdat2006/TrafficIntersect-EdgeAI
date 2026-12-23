@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .schema import FOOTPRINT_M, ConflictParams
+from ..schema import FOOTPRINT_M, ConflictParams
 
 MAX_CIRCLES = 6
 
