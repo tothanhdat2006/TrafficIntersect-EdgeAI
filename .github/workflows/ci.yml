@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install minimal dependencies
+        run: pip install numpy scipy pillow pyyaml
+
+      - name: Syntax check (Python)
+        run: python -m compileall -q src web scripts
+
+      - name: Run unit tests
+        run: |
+          if [ -d src/tests ]; then
+            python -m unittest discover -s src/tests -v
+          else
+            echo "No unit tests found in src/tests; skipping."
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Syntax check (JS)
+        run: for f in web/assets/*.js; do node --check "$f"; done
