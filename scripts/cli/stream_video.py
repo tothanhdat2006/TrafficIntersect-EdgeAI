@@ -18,10 +18,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from src.detector_runtime import letterbox_rgb_u8, load_calibration
-from src.frame_reader import FrameReader
-from src.stream_protocol import pack_frame
-from src.hf_video import parse_bucket_video, resolve_video
+from src.io.frame_reader import FrameReader
+from src.io.hf_video import parse_bucket_video, resolve_video
+from src.io.stream_protocol import pack_frame
+from src.runtime.detector_runtime import letterbox_rgb_u8, load_calibration
 
 
 def calibration_for(source: Path, path: Path | None) -> list[float] | None:

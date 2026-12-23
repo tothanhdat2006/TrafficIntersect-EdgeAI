@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from finetune_yolo import CLASSES, iou_matrix
 from src.core.schema import TrackerParams
-from src.core.tracker import GreedyTracker
+from src.core.tracking.tracker import GreedyTracker
 
 DATA = ROOT / "data/fluid/sites/FIDRT/derived_data/traj"
 VIDEOS = ROOT / "data/fluid/video"

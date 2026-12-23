@@ -14,7 +14,7 @@ import numpy as np
 from fastapi import WebSocket, WebSocketDisconnect
 from PIL import Image, ImageDraw, ImageFont
 
-from src.overlay_renderer import OverlayRenderer
+from src.viz.overlay_renderer import OverlayRenderer
 
 
 class RecordedVideo:
