@@ -116,7 +116,7 @@ def main() -> None:
     pipe = IntersectionPipeline(
         calib=calib,
         video_fps=10.0,
-        tracker_name=args.tracker_mode,
+        tracker_mode=args.tracker_mode,
         mode=args.conflict_mode,
         conflict_net=cnet_pred,
     )

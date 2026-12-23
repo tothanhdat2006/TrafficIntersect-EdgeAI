@@ -226,7 +226,7 @@ class TestIntersectionPipelineTracker(unittest.TestCase):
 
     def test_pipeline_supports_all_tracker_modes_and_ignores_untracked(self) -> None:
         for mode in ("greedy", "kalman", "bytetrack"):
-            pipe = IntersectionPipeline(calib=self._calib(), tracker_name=mode)
+            pipe = IntersectionPipeline(calib=self._calib(), tracker_mode=mode)
             det_hi = Detection(frame_id=0, cls="car", conf=0.90, xyxy_px=(0.0, 0.0, 2.0, 2.0))
             det_lo = Detection(frame_id=0, cls="car", conf=0.15, xyxy_px=(20.0, 20.0, 22.0, 22.0))
             events, _ = pipe.step(frame_id=0, detections=[det_hi, det_lo])
