@@ -36,5 +36,7 @@ ra1:
     - moped
   target_fps_npu: 24.0
   target_fps_cpu: 10.0
-  conf_threshold: 0.25
+  low_conf_th: 0.1 # low confidence for ByteTrack
+  high_conf_th: 0.25 # high confidence for ByteTrack
+  conf_threshold: 0.25 # threshold for Kalman and Greedy Tracker
   iou_threshold: 0.45
