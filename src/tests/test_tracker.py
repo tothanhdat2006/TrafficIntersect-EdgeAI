@@ -128,6 +128,17 @@ class TestKalmanTracker(unittest.TestCase):
         trk.update(5, _empty_pos(), [])
         self.assertEqual(trk.tracks, {})
 
+    def test_gating_before_hungarian_prevents_far_det_stealing_match(self) -> None:
+        trk = KalmanTracker(TrackerParams(match_gate_m=2.5))
+        t0, t1 = trk.update(0, np.array([[2.0, 0.0], [0.0, 0.0]]), ["car", "car"])
+        # D0 is closer to t0 (0.5m) than t1 (1.5m); D1 is far out-of-gate for both
+        # (18m from t0, 20m from t1). Without pre-gating, Hungarian picks t0->D1
+        # (dropped by gate) and t1->D0 because 18.0 + 1.5 < 0.5 + 20.0.
+        out = trk.update(1, np.array([[1.5, 0.0], [20.0, 0.0]]), ["car", "car"])
+        self.assertEqual(out[0], t0)
+        self.assertNotEqual(out[1], t0)
+        self.assertNotEqual(out[1], t1)
+
 
 class TestByteTrackTracker(unittest.TestCase):
     def test_none_confs_falls_back_to_kalman(self) -> None:
