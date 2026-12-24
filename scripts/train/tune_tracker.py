@@ -26,15 +26,70 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from finetune_yolo import CLASSES, iou_matrix
+from finetune_yolo import CLASSES, TEST_VIDEOS, iou_matrix
 from src.core import TrackerParams, create_tracker
 from src.core.conflict.conflict_net import ConflictNetPredictor
 from src.core.pipeline import IntersectionPipeline
 from src.core.schema import Calibration, Detection
+from src.core.tracking.tracker import KalmanTracker
+from src.runtime.config_loader import load_config
 
 DATA = ROOT / "data/fluid/sites/FIDRT/derived_data/traj"
 VIDEOS = ROOT / "data/fluid/video"
 GRID = {"match_gate_m": [1.0, 1.5, 2.5, 3.5, 5.0], "max_age_frames": [3, 10, 30], "velocity_window": [3, 5, 9]}
+
+# Named Kalman noise presets (used for both kalman_* and bytetrack_* ablation)
+KALMAN_PRESETS: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {
+    "default": (
+        np.diag([1.0, 1.0, 10.0, 10.0]),
+        np.diag([0.05**2, 0.05**2, 0.25**2, 0.25**2]),
+        np.diag([0.15**2, 0.15**2]),
+    ),
+    "tuned": (
+        np.diag([0.5, 0.5, 1.0, 1.0]),
+        np.diag([0.02**2, 0.02**2, 0.05**2, 0.05**2]),
+        np.diag([0.08**2, 0.08**2]),
+    ),
+}
+
+
+def load_tracker_params(config_path: Path | None = None) -> TrackerParams:
+    """Build TrackerParams using ``low_conf_th`` / ``high_conf_th`` from YAML config.
+
+    Args:
+        config_path: Optional path to a YAML/JSON config file (e.g. ``configs/default.yaml``).
+
+    Returns:
+        ``TrackerParams`` populated with config thresholds when present, otherwise defaults.
+    """
+    if config_path is None or not config_path.is_file():
+        return TrackerParams()
+    ra1 = load_config(config_path).get("ra1", {})
+    kwargs: dict[str, float] = {}
+    if "low_conf_th" in ra1:
+        kwargs["low_conf_th"] = float(ra1["low_conf_th"])
+    if "high_conf_th" in ra1:
+        kwargs["high_conf_th"] = float(ra1["high_conf_th"])
+    return TrackerParams(**kwargs)
+
+
+def set_kalman_preset(preset: str) -> None:
+    """Apply a named Kalman ``(P_init, Q, R)`` preset to ``KalmanTracker`` (and ``ByteTrackTracker``).
+
+    Args:
+        preset: Key in ``KALMAN_PRESETS`` (``"default"`` or ``"tuned"``).
+    """
+    P_init, Q, R = KALMAN_PRESETS[preset]
+    if not hasattr(KalmanTracker, "_orig_init"):
+        KalmanTracker._orig_init = KalmanTracker.__init__  # type: ignore[attr-defined]
+
+    def _init(self: KalmanTracker, params: TrackerParams = TrackerParams()) -> None:
+        KalmanTracker._orig_init(self, params)  # type: ignore[attr-defined]
+        self.P_init = P_init.copy()
+        self.Q = Q.copy()
+        self.R = R.copy()
+
+    KalmanTracker.__init__ = _init  # type: ignore[method-assign]
 
 
 def segment(spec: str) -> tuple[str, int, int]:
@@ -273,28 +328,37 @@ def run(
     }
 
 
-def load_gt_conflicts_json(gt_json_path: Path, frame_tol: int = 2) -> tuple[set[tuple[int, int, int]], set[tuple[int, int, int]]]:
+def load_gt_conflicts_json(
+    gt_json_path: Path,
+    frame_tol: int = 2,
+    frame_offset: int | None = None,
+) -> tuple[set[tuple[int, int, int]], set[tuple[int, int, int]]]:
     """Load ground-truth conflict pairs from a ``*_gt.json`` file.
+
+    Uses ``payload["start_frame"]`` by default so frame IDs align with absolute video
+    frame numbering produced by ``detect()`` (``range(first, first + count)``).
 
     Args:
         gt_json_path: Path to a clip GT JSON containing ``frames[idx]["conflicts"]``.
         frame_tol: Half-width frame tolerance when matching predicted events to GT peaks.
+        frame_offset: Explicit offset added to ``int(rel_idx) + 1``. If ``None``, reads
+            ``payload.get("start_frame", 0)``.
 
     Returns:
-        Tuple ``(exact_events, tolerant_events)`` of ``(frame_id, min_id, max_id)`` sets,
-        where ``frame_id`` is 1-indexed relative to the clip start.
+        Tuple ``(exact_events, tolerant_events)`` of ``(frame_id, min_id, max_id)`` sets.
     """
     payload = json.loads(gt_json_path.read_text(encoding="utf-8"))
+    offset = int(payload.get("start_frame", 0)) if frame_offset is None else int(frame_offset)
     exact: set[tuple[int, int, int]] = set()
     tolerant: set[tuple[int, int, int]] = set()
     for rel_idx_str, frame_data in payload.get("frames", {}).items():
-        frame_id = int(rel_idx_str) + 1
+        frame_id = offset + int(rel_idx_str) + 1
         for conflict in frame_data.get("conflicts", []):
             a, b = int(conflict[0]), int(conflict[1])
             pair = (min(a, b), max(a, b))
             exact.add((frame_id, pair[0], pair[1]))
-            for offset in range(-frame_tol, frame_tol + 1):
-                tolerant.add((frame_id + offset, pair[0], pair[1]))
+            for delta in range(-frame_tol, frame_tol + 1):
+                tolerant.add((frame_id + delta, pair[0], pair[1]))
     return exact, tolerant
 
 
@@ -436,7 +500,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--weights", required=True)
     ap.add_argument("--tracker_mode", type=str, default="greedy")
-    ap.add_argument("--benchmark", action="store_true", help="Compare greedy, kalman, and bytetrack on --test")
+    ap.add_argument("--config", default=str(ROOT / "configs/default.yaml"), help="YAML config providing low_conf_th/high_conf_th")
+    ap.add_argument("--benchmark", action="store_true", help="Compare greedy, kalman, and bytetrack")
+    ap.add_argument("--kalman-preset", choices=["default", "tuned", "both"], default="both")
+    ap.add_argument("--data-root", default=None, help="Root folder containing FLUID *_Traj.csv and *.mp4 files")
+    ap.add_argument("--all-videos", action="store_true", help="Evaluate all matched videos under --data-root")
+    ap.add_argument("--test-only", action="store_true", help="Restrict --all-videos to held-out TEST_VIDEOS")
+    ap.add_argument("--max-frames", type=int, default=1200, help="Frames per video for --all-videos (0 = full video)")
     ap.add_argument("--conflict-model", default=str(ROOT / "models/conflict_net/conflict_net.onnx"))
     ap.add_argument("--gt-conflicts-json", default=None, help="Optional *_gt.json for ConflictNet P/R/F1")
     ap.add_argument("--tune", default="20250526_video:15000:1200", help="video:first:count")
@@ -449,6 +519,69 @@ def main() -> None:
 
     from ultralytics import YOLO
     model = YOLO(args.weights)
+    base_params = load_tracker_params(Path(args.config) if args.config else None)
+
+    if args.benchmark and args.all_videos:
+        data_root = Path(args.data_root) if args.data_root else ROOT / "data/fluid"
+        traj_map: dict[tuple[str, str], Path] = {}
+        for tcsv in sorted(data_root.rglob("*_Traj.csv")):
+            site = next((p.upper() for p in tcsv.parts if p.upper() in {"FI", "FIDRT", "TI"}), "UNK")
+            traj_map[(site, tcsv.stem.replace("_Traj", ""))] = tcsv
+
+        presets = ["default", "tuned"] if args.kalman_preset == "both" else [args.kalman_preset]
+        variants: list[tuple[str, str, str | None]] = [("greedy", "greedy", None)]
+        for mode in ("kalman", "bytetrack"):
+            for preset in presets:
+                variants.append((f"{mode}_{preset}", mode, preset))
+
+        sum_keys = ("objects", "id_switches", "one_id_objects", "frag", "mt", "ml")
+        mean_keys = ("main_id_share", "idf1", "mota", "latency_mean_ms", "latency_p95_ms")
+        all_results: list[dict[str, int | float | str]] = []
+        totals: dict[str, dict[str, list[float]]] = {name: defaultdict(list) for name, _, _ in variants}
+
+        global DATA, VIDEOS
+        orig_data, orig_videos = DATA, VIDEOS
+        for mp4 in sorted(data_root.rglob("*.mp4")):
+            site = next((p.upper() for p in mp4.parts if p.upper() in {"FI", "FIDRT", "TI"}), "UNK")
+            if args.test_only and f"{site}/{mp4.stem}" not in TEST_VIDEOS:
+                continue
+            traj_csv = traj_map.get((site, mp4.stem))
+            if not traj_csv:
+                continue
+            DATA, VIDEOS = traj_csv.parent, mp4.parent
+            count = args.max_frames or 10**9
+            ref, H = reference(mp4.stem, 1, count)
+            if H is None:
+                continue
+            dets = detect(model, mp4.stem, 1, count, args.imgsz, args.conf, args.device)
+            rows: list[dict[str, int | float | str]] = []
+            for name, mode, preset in variants:
+                if preset is not None:
+                    set_kalman_preset(preset)
+                row: dict[str, int | float | str] = {"site": site, "video": mp4.stem, "tracker": name}
+                row.update(run(dets, ref, H, mode, base_params))
+                rows.append(row)
+                all_results.append(row)
+                for k in sum_keys + mean_keys:
+                    totals[name][k].append(float(row[k]))
+            print(f"\n=== {site}/{mp4.name} ({len(dets)} frames) ===")
+            print(format_comparison_table(rows))
+        DATA, VIDEOS = orig_data, orig_videos
+
+        summary_rows: list[dict[str, int | float | str]] = []
+        for name, _, _ in variants:
+            s: dict[str, int | float | str] = {"tracker": f"{name} (ALL)"}
+            for k in sum_keys:
+                s[k] = int(sum(totals[name][k]))
+            for k in mean_keys:
+                vals = totals[name][k]
+                s[k] = round(float(np.mean(vals)), 4) if vals else "-"
+            summary_rows.append(s)
+        print("\n=== SUMMARY ===")
+        print(format_comparison_table(summary_rows))
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps({"videos": all_results, "summary": summary_rows}, indent=2), encoding="utf-8")
+        return
 
     if args.benchmark:
         video, first, count = segment(args.test)
@@ -457,15 +590,23 @@ def main() -> None:
         gt_exact, gt_tolerant = (set(), set())
         if args.gt_conflicts_json:
             gt_exact, gt_tolerant = load_gt_conflicts_json(Path(args.gt_conflicts_json))
+            gt_exact = {e for e in gt_exact if first <= e[0] < first + count}
+            gt_tolerant = {e for e in gt_tolerant if first <= e[0] < first + count}
         cnet_path = Path(args.conflict_model)
-        default = TrackerParams()
+        presets = ["default", "tuned"] if args.kalman_preset == "both" else [args.kalman_preset]
+        variants = [("greedy", "greedy", None)]
+        for mode in ("kalman", "bytetrack"):
+            for preset in presets:
+                variants.append((f"{mode}_{preset}", mode, preset))
 
         rows: list[dict[str, int | float | str]] = []
-        for mode in ("greedy", "kalman", "bytetrack"):
-            row: dict[str, int | float | str] = {"tracker": mode}
-            row.update(run(dets, ref, H, mode, default))
+        for name, mode, preset in variants:
+            if preset is not None:
+                set_kalman_preset(preset)
+            row: dict[str, int | float | str] = {"tracker": name}
+            row.update(run(dets, ref, H, mode, base_params))
             if gt_exact and cnet_path.is_file():
-                row.update(evaluate_conflict_net(dets, ref, H, mode, default, gt_exact, gt_tolerant, cnet_path))
+                row.update(evaluate_conflict_net(dets, ref, H, mode, base_params, gt_exact, gt_tolerant, cnet_path))
             rows.append(row)
 
         table = format_comparison_table(rows)
