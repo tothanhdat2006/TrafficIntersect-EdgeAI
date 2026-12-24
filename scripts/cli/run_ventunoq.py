@@ -120,6 +120,7 @@ def main() -> None:
         mode=args.conflict_mode,
         conflict_net=cnet_pred,
     )
+    decode_conf = min(args.conf, pipe.tracker.p.low_conf_th) if args.tracker_mode == "bytetrack" else args.conf
     reader = FrameReader(args.source, max_frames=args.max_frames or None)
 
     lat_list: list[ProcessLatency] = []
@@ -136,7 +137,7 @@ def main() -> None:
             else:
                 outs = run_qnn_dlc(model_path, x, lib, Path("tmp_qnn"))
             t1 = time.perf_counter()
-            dets = decode_yolo_to_detections(pkt.frame_id, outs, r, px, py, args.conf, args.iou)
+            dets = decode_yolo_to_detections(pkt.frame_id, outs, r, px, py, decode_conf, args.iou)
             t2 = time.perf_counter()
 
             events, lat = pipe.step(
