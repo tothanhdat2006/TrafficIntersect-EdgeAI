@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 
 from ..schema import TrackerParams
 
@@ -167,6 +166,8 @@ class KalmanTracker(BaseTracker):
         cost[pred_light[:, None] != det_light[None, :]] = 1e6
         # Gate before Hungarian solving so out-of-gate pairs cannot distort valid matches
         cost[cost > self.p.match_gate_m] = 1e6
+
+        from scipy.optimize import linear_sum_assignment
 
         row_inds, col_inds = linear_sum_assignment(cost)
         for row, col in zip(row_inds, col_inds):
