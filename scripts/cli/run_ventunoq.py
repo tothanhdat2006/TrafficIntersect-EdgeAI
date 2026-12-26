@@ -76,6 +76,7 @@ def main() -> None:
     parser.add_argument("--stream-json", action="store_true", help="Also emit one compact JSON record per frame on stdout (for SSH streaming)")
     parser.add_argument("--calib-json", default=None, help="Optional calibrations.json exported from FLUID")
     parser.add_argument("--conflict-mode", choices=["ttc", "ttc_dgt", "conflict_net"], default="ttc")
+    parser.add_argument("--tracker-mode", choices=["greedy", "kalman", "bytetrack"], default="greedy")
     parser.add_argument("--conflict-model", default=None, help="Path to conflict_net .dlc or .onnx")
     parser.add_argument("--max-frames", type=int, default=150, help="Maximum frames to process (0 for the whole source)")
     parser.add_argument("--imgsz", type=int, nargs=2, default=[384, 640], metavar=("H", "W"))
@@ -112,7 +113,14 @@ def main() -> None:
             cnet_pred = ConflictNetPredictor(infer_fn=lambda batch: run_qnn_dlc(cpath, batch, lib, Path("tmp_qnn_cnet"))[0])
         else:
             cnet_pred = ConflictNetPredictor(model_path=cpath)
-    pipe = IntersectionPipeline(calib=calib, video_fps=10.0, mode=args.conflict_mode, conflict_net=cnet_pred)
+    pipe = IntersectionPipeline(
+        calib=calib,
+        video_fps=10.0,
+        tracker_mode=args.tracker_mode,
+        mode=args.conflict_mode,
+        conflict_net=cnet_pred,
+    )
+    decode_conf = min(args.conf, pipe.tracker.p.low_conf_th) if args.tracker_mode == "bytetrack" else args.conf
     reader = FrameReader(args.source, max_frames=args.max_frames or None)
 
     lat_list: list[ProcessLatency] = []
@@ -129,7 +137,7 @@ def main() -> None:
             else:
                 outs = run_qnn_dlc(model_path, x, lib, Path("tmp_qnn"))
             t1 = time.perf_counter()
-            dets = decode_yolo_to_detections(pkt.frame_id, outs, r, px, py, args.conf, args.iou)
+            dets = decode_yolo_to_detections(pkt.frame_id, outs, r, px, py, decode_conf, args.iou)
             t2 = time.perf_counter()
 
             events, lat = pipe.step(
