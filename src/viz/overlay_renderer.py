@@ -80,6 +80,8 @@ class OverlayRenderer:
         centers_by_tid: dict[int, tuple[float, float]] = {}
 
         for det, tid in zip(detections, track_ids):
+            if tid < 0:
+                continue
             x1, y1, x2, y2 = det.xyxy_px
             x1, x2 = min(x1, x2), max(x1, x2)
             y1, y2 = min(y1, y2), max(y1, y2)

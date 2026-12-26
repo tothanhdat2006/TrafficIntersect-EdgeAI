@@ -44,6 +44,7 @@ def make_frame_record(
         "detections": [
             {"class": det.cls, "confidence": det.conf, "track_id": tid, "xyxy_px": det.xyxy_px}
             for det, tid in zip(detections, track_ids, strict=True)
+            if tid >= 0
         ],
         "conflicts": [asdict(event) for event in events or []],
     }
