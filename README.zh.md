@@ -279,18 +279,15 @@ TrafficIntersect-EdgeAI/
 │   ├── cli/                  # run_ventunoq.py, stream_video.py, run_fluid_batch.py, replay_results.py
 │   ├── data/                 # prepare_fluid_web.py, download_fluid_web.py, install_fluid_videos.py, prepare_traffic_analysis.py
 │   ├── deploy/               # package_for_ventunoq.py, qdc_setup.sh, qdc_probe.py
-│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py, kaggle_*_uit_adrone.py, gpu3_bbox_runner.py
+│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py
 ├── src/                      # 核心代码模块：
-│   ├── core/                 #   pipeline.py, tracker.py, conflict.py, conflict_net.py, schema.py
-│   ├── detector_runtime.py   #   缩放、YOLO 解码、NMS、QNN CLI 与单应性标定加载
-│   ├── config_loader.py      #   YAML 配置解析器
-│   ├── frame_reader.py       #   视频与摄像头帧读取器
-│   ├── frame_results.py      #   逐帧 JSONL 结果写入器
-│   ├── hf_video.py           #   Hugging Face Bucket 视频读取器
-│   ├── stream_protocol.py    #   WebSocket 帧封装协议
-│   ├── overlay_renderer.py   #   检测框、轨迹线、红色冲突区域与 1.75x 裁剪绘制
-│   ├── latency_profiler.py   #   分阶段延迟统计工具
-│   └── evaluation_report.py  #   评估指标与报告生成器
+│   ├── core/                 #   pipeline.py, schema.py
+│   │   ├── tracking/         #     tracker.py
+│   │   └── conflict/         #     conflict.py, conflict_net.py
+│   ├── runtime/              #   detector_runtime.py, config_loader.py
+│   ├── io/                   #   frame_reader.py, frame_results.py, hf_video.py, stream_protocol.py
+│   ├── eval/                 #   evaluation_report.py, latency_profiler.py
+│   └── viz/                  #   overlay_renderer.py
 ├── web/                      # FastAPI + WebSocket 服务端 (server.py) 与 6 标签仪表盘前端
 ├── LICENSE                   # Apache License 2.0 开源协议
 ├── pyproject.toml            # uv 项目依赖配置

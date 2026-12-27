@@ -279,18 +279,15 @@ TrafficIntersect-EdgeAI/
 │   ├── cli/                  # run_ventunoq.py, stream_video.py, run_fluid_batch.py, replay_results.py
 │   ├── data/                 # prepare_fluid_web.py, download_fluid_web.py, install_fluid_videos.py, prepare_traffic_analysis.py
 │   ├── deploy/               # package_for_ventunoq.py, qdc_setup.sh, qdc_probe.py
-│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py, kaggle_*_uit_adrone.py, gpu3_bbox_runner.py
+│   └── train/                # finetune_yolo.py, tune_tracker.py, aihub_deploy.py
 ├── src/                      # Core system modules:
-│   ├── core/                 #   pipeline.py, tracker.py, conflict.py, conflict_net.py, schema.py
-│   ├── detector_runtime.py   #   Letterbox, YOLO decoding, NMS, QNN CLI & calibration loader
-│   ├── config_loader.py      #   YAML configuration loader
-│   ├── frame_reader.py       #   Video / camera frame reader
-│   ├── frame_results.py      #   Per-frame JSONL writer
-│   ├── hf_video.py           #   Hugging Face Bucket video reader
-│   ├── stream_protocol.py    #   WebSocket frame packer/unpacker
-│   ├── overlay_renderer.py   #   Bounding box, trajectory, red conflict zone, and 1.75x alert crops
-│   ├── latency_profiler.py   #   Per-stage latency profiler
-│   └── evaluation_report.py  #   Evaluation metrics & report generator
+│   ├── core/                 #   pipeline.py, schema.py
+│   │   ├── tracking/         #     tracker.py
+│   │   └── conflict/         #     conflict.py, conflict_net.py
+│   ├── runtime/              #   detector_runtime.py, config_loader.py
+│   ├── io/                   #   frame_reader.py, frame_results.py, hf_video.py, stream_protocol.py
+│   ├── eval/                 #   evaluation_report.py, latency_profiler.py
+│   └── viz/                  #   overlay_renderer.py
 ├── web/                      # FastAPI + WebSocket server (server.py) and 6-tab dashboard
 ├── LICENSE                   # Apache License 2.0
 ├── pyproject.toml            # uv project configuration and dependencies

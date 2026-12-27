@@ -16,7 +16,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Query
 from fastapi.responses import FileResponse, StreamingResponse
 
-from src.hf_video import parse_bucket_video
+from src.io.hf_video import parse_bucket_video
 
 
 def install_recording_routes(app, state: dict, root: Path) -> None:
