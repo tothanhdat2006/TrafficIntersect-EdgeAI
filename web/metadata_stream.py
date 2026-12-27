@@ -60,7 +60,7 @@ def install_metadata_routes(app, state: dict) -> None:
             scale = np.float32(1.0 / 255.0)
             th, tw = engine.size_hw
 
-            def prepare(data: bytes) -> tuple[int, float, int, int, np.ndarray, float, float]:
+            def prepare(data: bytes) -> tuple[int, float, int, int, tuple[int, int, int, int], np.ndarray, float, float]:
                 start = time.perf_counter()
                 header, rgb = unpack_frame(data, engine.size_hw)
                 frame_id = int(header["frame_id"])
@@ -68,24 +68,44 @@ def install_metadata_routes(app, state: dict) -> None:
                 width, height = int(header["width"]), int(header["height"])
                 if width <= 0 or height <= 0 or not np.isfinite(timestamp) or timestamp < 0:
                     raise ValueError("Frame IDs and source timestamps must increase; dimensions must be positive")
+                raw_roi = header.get("roi_xyxy")
+                if raw_roi is not None:
+                    rx1, ry1, rx2, ry2 = (int(v) for v in raw_roi)
+                    if not (0 <= rx1 < rx2 <= width and 0 <= ry1 < ry2 <= height):
+                        raise ValueError("Invalid roi_xyxy in frame header")
+                    roi_xyxy = (rx1, ry1, rx2, ry2)
+                else:
+                    roi_xyxy = (0, 0, width, height)
                 x = np.ascontiguousarray(rgb.transpose(2, 0, 1))[None].astype(np.float32) * scale
                 t0 = time.perf_counter()
-                return frame_id, timestamp, width, height, x, (t0 - start) * 1000.0, start
+                return frame_id, timestamp, width, height, roi_xyxy, x, (t0 - start) * 1000.0, start
 
             def infer_and_track(
                 frame_id: int, timestamp: float, width: int, height: int,
+                roi_xyxy: tuple[int, int, int, int],
                 x: np.ndarray, preprocess_ms: float, start: float,
             ) -> str:
                 nonlocal last_frame, last_timestamp, record_index
                 if frame_id <= last_frame or timestamp < last_timestamp:
                     raise ValueError("Frame IDs and source timestamps must increase; dimensions must be positive")
-                ratio = min(tw / width, th / height)
-                px, py = (tw - round(width * ratio)) // 2, (th - round(height * ratio)) // 2
+                # 1. Compute letterbox scale/padding from cropped ROI size (not full frame)
+                rx1, ry1, rx2, ry2 = roi_xyxy
+                roi_w, roi_h = rx2 - rx1, ry2 - ry1
+                ratio = min(tw / roi_w, th / roi_h)
+                px, py = (tw - round(roi_w * ratio)) // 2, (th - round(roi_h * ratio)) // 2
+
+                # 2. Run detector inference on model-sized input tensor
                 t0 = time.perf_counter()
                 outputs = engine.detect(x)
                 t1 = time.perf_counter()
-                dets = decode_yolo_to_detections(frame_id, outputs, ratio, px, py, conf_th=conf)
+
+                # 3. Decode outputs, un-letterbox, and map back to full-frame coordinates
+                dets = decode_yolo_to_detections(
+                    frame_id, outputs, ratio, px, py, conf_th=conf, roi_offset=(rx1, ry1),
+                )
                 t2 = time.perf_counter()
+
+                # 4. Run tracking + conflict detection in full-frame ground coordinates
                 events, lat = pipe.step(frame_id=frame_id, detections=dets,
                                         latency_detect_ms=(t1 - t0) * 1000, latency_nms_ms=(t2 - t1) * 1000)
                 fields = dict(frame_id=frame_id, timestamp_ms=timestamp, image_size=(width, height),

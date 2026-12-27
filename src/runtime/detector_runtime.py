@@ -24,6 +24,36 @@ COCO_NAMES = [
 FLUID_CLASSES = ["car", "tricycle", "van", "truck", "bus", "trailer", "pedestrian", "moped"]
 
 
+def detect_content_roi(
+    image_rgb: np.ndarray,
+    threshold: int = 15,
+) -> tuple[int, int, int, int]:
+    """Find the axis-aligned non-black content ROI ``(x1, y1, x2, y2)``.
+
+    Falls back to the full image when every pixel is at or below ``threshold``.
+    """
+    h, w = image_rgb.shape[:2]
+    mask = image_rgb.max(axis=2) > threshold
+    if not np.any(mask):
+        return (0, 0, w, h)
+    ys, xs = np.nonzero(mask)
+    return (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+
+
+def crop_roi(
+    image_rgb: np.ndarray,
+    roi: tuple[int, int, int, int],
+) -> tuple[np.ndarray, tuple[int, int]]:
+    """Slice ``image_rgb`` to ``roi=(x1, y1, x2, y2)`` and return ``(cropped, (x1, y1))``."""
+    h, w = image_rgb.shape[:2]
+    x1, y1, x2, y2 = roi
+    x1 = max(0, min(int(x1), w - 1))
+    y1 = max(0, min(int(y1), h - 1))
+    x2 = max(x1 + 1, min(int(x2), w))
+    y2 = max(y1 + 1, min(int(y2), h))
+    return image_rgb[y1:y2, x1:x2], (x1, y1)
+
+
 def letterbox_rgb_u8(image_rgb: np.ndarray, size_hw: tuple[int, int]) -> tuple[np.ndarray, float, int, int]:
     """Resize RGB image with aspect ratio preserved (gray 114 padding) as uint8."""
     th, tw = size_hw
@@ -113,16 +143,20 @@ def decode_yolo_to_detections(
     pad_y: int,
     conf_th: float = 0.25,
     iou_th: float = 0.45,
+    roi_offset: tuple[int, int] = (0, 0),
 ) -> list[Detection]:
     """Decode YOLO26 outputs, apply per-class NMS, and map to FLUID Detection objects."""
+    # 1. Decode raw model outputs into (xyxy, confs, cids) in letterbox coordinates
     num_classes = 80
     if len(outs) == 1:
         raw = np.asarray(outs[0])
         arr = raw[0] if raw.ndim >= 3 else raw
         if arr.ndim == 2 and arr.shape[1] == 6:
+            # End-to-end [x1, y1, x2, y2, conf, class_id] output
             m = arr[:, 4] > conf_th
             xyxy, confs, cids = arr[m, :4], arr[m, 4], arr[m, 5].astype(int)
         else:
+            # Raw YOLO head: ensure rows are anchors [N, 4 + num_classes]
             if arr.shape[0] < arr.shape[1]:
                 arr = arr.T
             sc = arr[:, 4:]
@@ -133,6 +167,7 @@ def decode_yolo_to_detections(
             xyxy = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], 1)
             cids, confs = cids[m], confs[m]
     else:
+        # Split head (separate boxes and scores tensors to preserve quantization scale)
         outs_sorted = sorted((np.asarray(o).ravel() for o in outs), key=len)
         boxes = outs_sorted[0].reshape(4, -1)
         num_classes = len(outs_sorted[1]) // boxes.shape[1]
@@ -146,9 +181,16 @@ def decode_yolo_to_detections(
     if len(xyxy) == 0:
         return []
 
+    # 2. Un-letterbox inside ROI space, then shift back to full-frame coordinates
     xyxy = (xyxy - np.array([pad_x, pad_y, pad_x, pad_y], dtype=np.float32)) / r
+    ox, oy = roi_offset
+    if ox or oy:
+        xyxy += np.array([ox, oy, ox, oy], dtype=np.float32)
+
+    # 3. Run per-class greedy NMS to remove duplicate overlapping boxes
     keep = greedy_nms_by_class(xyxy, confs, cids, iou_th)
 
+    # 4. Map class IDs to FLUID taxonomy and drop degenerate boxes
     dets: list[Detection] = []
     for i in keep:
         if num_classes == len(FLUID_CLASSES):
