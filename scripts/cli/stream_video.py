@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from src.io.frame_reader import FrameReader
 from src.io.hf_video import parse_bucket_video, resolve_video
 from src.io.stream_protocol import pack_frame
-from src.runtime.detector_runtime import letterbox_rgb_u8, load_calibration
+from src.runtime.detector_runtime import crop_roi, detect_content_roi, letterbox_rgb_u8, load_calibration
 
 
 def calibration_for(source: Path, path: Path | None) -> list[float] | None:
@@ -80,6 +80,7 @@ async def stream_source(args, source: Path, source_uri: str | None = None, sourc
             pending: dict[int, tuple[float, float, float, float, int]] = {}
 
             def producer() -> None:
+                cached_roi: tuple[int, int, int, int] | None = None
                 try:
                     while not stop_producer.is_set():
                         prefetch_cap.acquire()
@@ -92,11 +93,26 @@ async def stream_source(args, source: Path, source_uri: str | None = None, sourc
                             loop.call_soon_threadsafe(packed_queue.put_nowait, ("eof", None))
                             return
                         decode_end = time.perf_counter()
-                        rgb, _, _, _ = letterbox_rgb_u8(packet.image_rgb, size_hw)
+                        if args.roi_crop:
+                            if cached_roi is None:
+                                cached_roi = detect_content_roi(packet.image_rgb)
+                            frame_in, _ = crop_roi(packet.image_rgb, cached_roi)
+                            roi_meta = list(cached_roi)
+                        else:
+                            frame_in = packet.image_rgb
+                            roi_meta = None
+                        rgb, _, _, _ = letterbox_rgb_u8(frame_in, size_hw)
+                        meta = {
+                            "frame_id": packet.frame_id,
+                            "timestamp_ms": packet.timestamp_ms,
+                            "width": packet.width,
+                            "height": packet.height,
+                        }
+                        if roi_meta is not None:
+                            meta["roi_xyxy"] = roi_meta
                         payload = pack_frame(
                             rgb,
-                            {"frame_id": packet.frame_id, "timestamp_ms": packet.timestamp_ms,
-                             "width": packet.width, "height": packet.height},
+                            meta,
                             jpeg_quality=args.jpeg_quality if args.encoding == "jpeg" else None,
                         )
                         pack_end = time.perf_counter()
@@ -220,6 +236,7 @@ def main() -> None:
     parser.add_argument("--calib-json", type=Path, default=None, help="Original-pixel homographies; unmatched videos run without conflicts")
     parser.add_argument("--conflict-mode", choices=["ttc", "ttc_dgt", "conflict_net"], default="conflict_net")
     parser.add_argument("--conf", type=float, default=0.25)
+    parser.add_argument("--roi-crop", action="store_true", help="Crop black borders on the first frame before letterboxing")
     parser.add_argument("--max-frames", type=int, default=0, help="Per video; 0 processes every frame")
     parser.add_argument("--start-frame", type=int, default=0, help="First source frame, for restarting an interrupted recording")
     parser.add_argument("--track-epoch", type=int, default=0, help="Independent tracker segment after reconnecting")
