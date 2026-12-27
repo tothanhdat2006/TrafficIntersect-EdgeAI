@@ -11,9 +11,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import cv2
 import numpy as np
 from PIL import Image
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
@@ -54,6 +58,8 @@ class TestFrameReader(unittest.TestCase):
             self.assertAlmostEqual(pkts[0].timestamp_ms, 200.0)
 
     def test_iter_video_file(self) -> None:
+        if cv2 is None:
+            self.skipTest("opencv-python (cv2) not installed")
         with tempfile.TemporaryDirectory() as tmp:
             vp = Path(tmp) / "clip.avi"
             writer = cv2.VideoWriter(str(vp), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (32, 24))
@@ -137,11 +143,12 @@ class TestStreamProtocol(unittest.TestCase):
         self.assertEqual(hdr["encoding"], "rgb8")
         np.testing.assert_array_equal(out, rgb)
 
-        # jpeg via cv2
-        jpg_packed = sp.pack_frame(rgb, meta, jpeg_quality=90)
-        hdr, out = sp.unpack_frame(jpg_packed, (16, 32))
-        self.assertEqual(hdr["encoding"], "jpeg")
-        self.assertEqual(out.shape, (16, 32, 3))
+        # jpeg via cv2 (when available)
+        if cv2 is not None:
+            jpg_packed = sp.pack_frame(rgb, meta, jpeg_quality=90)
+            hdr, out = sp.unpack_frame(jpg_packed, (16, 32))
+            self.assertEqual(hdr["encoding"], "jpeg")
+            self.assertEqual(out.shape, (16, 32, 3))
 
         # jpeg via PIL fallback
         with mock.patch.object(sp, "_cv2", None):
@@ -180,8 +187,9 @@ class TestStreamProtocol(unittest.TestCase):
         with self.assertRaises(ValueError):
             sp.unpack_frame(short_raw, (8, 8))
         jpg_packed = sp.pack_frame(rgb, {}, jpeg_quality=80)
-        with self.assertRaises(ValueError):
-            sp.unpack_frame(jpg_packed, (16, 16))
+        if cv2 is not None:
+            with self.assertRaises(ValueError):
+                sp.unpack_frame(jpg_packed, (16, 16))
         with mock.patch.object(sp, "_cv2", None):
             with self.assertRaises(ValueError):
                 sp.unpack_frame(jpg_packed, (16, 16))

@@ -152,6 +152,10 @@ class TestConflictNet(unittest.TestCase):
         self.assertGreater(hits[0][2], 0.85)
 
     def test_predictor_onnx_session_if_available(self) -> None:
+        import importlib.util
+
+        if importlib.util.find_spec("onnxruntime") is None:
+            self.skipTest("onnxruntime not installed")
         onnx_path = PROJECT_ROOT / "models" / "conflict_net" / "conflict_net.onnx"
         if not onnx_path.is_file():
             self.skipTest("conflict_net.onnx not present")
